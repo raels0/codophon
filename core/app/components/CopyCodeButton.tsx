@@ -1,6 +1,6 @@
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
-import { Copy as LucideCopy } from 'lucide-react';
 import { type MouseEvent as ReactMouseEvent, useCallback } from 'react';
+import { CopyIcon } from './CopyIcon.tsx';
 import { useCopiedState } from './useCopiedState.ts';
 
 export function CopyCodeButton({ className, code }: { className?: string; code: string }) {
@@ -39,7 +39,7 @@ export function CopyCodeButton({ className, code }: { className?: string; code: 
       {copied ? (
         <Check aria-hidden className="codophon-copy-path-icon check" size={16} weight="bold" />
       ) : (
-        <LucideCopy aria-hidden className="codophon-copy-path-icon" size={16} strokeWidth={2.25} />
+        <CopyIcon className="codophon-copy-path-icon" size={16} strokeWidth={2.25} />
       )}
     </button>
   );

@@ -1,6 +1,4 @@
 import './Button.css';
-import { Slot } from '@radix-ui/react-slot';
-import { cva, type VariantProps } from 'class-variance-authority';
 import {
   type ComponentPropsWithRef,
   type MouseEvent,
@@ -10,39 +8,33 @@ import {
 } from 'react';
 import { useFormStatus } from 'react-dom';
 
-export const buttonVariants = cva('codophon-button', {
-  defaultVariants: {
-    size: 'default',
-    variant: 'default',
-  },
-  variants: {
-    size: {
-      default: 'codophon-button-size-default',
-      icon: 'codophon-button-size-icon',
-      lg: 'codophon-button-size-lg',
-      sm: 'codophon-button-size-sm',
-    },
-    variant: {
-      default: 'codophon-button-default',
-      destructive: 'codophon-button-destructive',
-      ghost: 'codophon-button-ghost',
-      link: 'codophon-button-link',
-      outline: 'codophon-button-outline',
-      secondary: 'codophon-button-secondary',
-    },
-  },
-});
+type ButtonSize = 'default' | 'icon' | 'lg' | 'sm';
+type ButtonVariant = 'default' | 'destructive' | 'ghost' | 'link' | 'outline' | 'secondary';
 
-export type ButtonProps = ComponentPropsWithRef<'button'> &
-  VariantProps<typeof buttonVariants> & {
-    action?: () => Promise<unknown> | unknown;
-    asChild?: boolean;
-    pendingPlaceholder?: ReactNode;
-  };
+/** Class names for a button of the given size and variant, plus any extra `className`. */
+export const buttonVariants = ({
+  className,
+  size,
+  variant,
+}: { className?: string; size?: ButtonSize | null; variant?: ButtonVariant | null } = {}) =>
+  [
+    'codophon-button',
+    `codophon-button-size-${size ?? 'default'}`,
+    `codophon-button-${variant ?? 'default'}`,
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+export type ButtonProps = ComponentPropsWithRef<'button'> & {
+  action?: () => Promise<unknown> | unknown;
+  pendingPlaceholder?: ReactNode;
+  size?: ButtonSize | null;
+  variant?: ButtonVariant | null;
+};
 
 export function Button({
   action,
-  asChild = false,
   children,
   className,
   disabled,
@@ -53,7 +45,6 @@ export function Button({
   variant,
   ...props
 }: ButtonProps) {
-  const Component = asChild ? Slot : 'button';
   const [optimisticIsPending, setOptimisticIsPending] = useOptimistic(false);
   const [transitionIsPending, startTransition] = useTransition();
   const { pending: formIsPending } = useFormStatus();
@@ -75,15 +66,17 @@ export function Button({
   const isPending = transitionIsPending || optimisticIsPending || formIsPending;
 
   return (
-    <Component
+    <button
       aria-busy={isPending || undefined}
       className={buttonVariants({ className, size, variant })}
       disabled={disabled || isPending || undefined}
       onClick={initialOnClick || action ? onClick : undefined}
+      // Callers choose the type, as with a plain <button>.
+      // oxlint-disable-next-line react/button-has-type
       type={type}
       {...props}
     >
       {isPending ? pendingPlaceholder : children}
-    </Component>
+    </button>
   );
 }

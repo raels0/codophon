@@ -6,7 +6,6 @@ import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { SealQuestionIcon as SealQuestion } from '@phosphor-icons/react/SealQuestion';
 import { XIcon as X } from '@phosphor-icons/react/X';
-import { Copy as LucideCopy } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -31,6 +30,7 @@ import type {
   PullRequestReviewStatus,
 } from '../../types.ts';
 import { Button, buttonVariants } from './Button.tsx';
+import { CopyIcon } from './CopyIcon.tsx';
 import { MarkdownEditor } from './LazyMarkdownEditor.tsx';
 import { useCopiedState } from './useCopiedState.ts';
 
@@ -432,7 +432,7 @@ export function CopyCommentsButton({
       {copied ? (
         <Check aria-hidden className="copy-comments-icon check" size={15} weight="bold" />
       ) : (
-        <LucideCopy aria-hidden className="copy-comments-icon" size={14} strokeWidth={2.25} />
+        <CopyIcon className="copy-comments-icon" size={14} strokeWidth={2.25} />
       )}
       <span className="copy-comments-count">{pendingCommentCount}</span>
     </button>

@@ -5,7 +5,6 @@ import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { PencilSimpleIcon as PencilSimple } from '@phosphor-icons/react/PencilSimple';
 import { type CodeViewItem } from '@pierre/diffs';
-import { Copy as LucideCopy } from 'lucide-react';
 import { useCallback, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { getShortcutLabel } from '../../config/keymap.ts';
 import type { CodophonKeymap } from '../../config/types.ts';
@@ -20,6 +19,7 @@ import { isGeneratedWalkthroughFile } from '../../lib/narrative-walkthrough-diff
 import type { ChangedFile, DiffSection } from '../../types.ts';
 import { useCodeEditing } from '../hooks/useCodeEditing.ts';
 import { Button } from './Button.tsx';
+import { CopyIcon } from './CopyIcon.tsx';
 import { DiffLineCountBadge } from './DiffLineCountBadge.tsx';
 import { useCopiedState } from './useCopiedState.ts';
 
@@ -55,7 +55,7 @@ function CopyFilePathButton({ path }: { path: string }) {
       {copied ? (
         <Check aria-hidden className="codophon-copy-path-icon check" size={16} weight="bold" />
       ) : (
-        <LucideCopy aria-hidden className="codophon-copy-path-icon" size={16} strokeWidth={2.25} />
+        <CopyIcon className="codophon-copy-path-icon" size={16} strokeWidth={2.25} />
       )}
     </button>
   );

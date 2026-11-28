@@ -45,19 +45,6 @@ test('renders reusable size and variant classes', async () => {
   expect(buttonVariants({ variant: 'outline' })).toContain('codophon-button-outline');
 });
 
-test('supports rendering through a child element', async () => {
-  await using view = await renderButton(
-    <Button asChild variant="link">
-      <a href="/review">Review</a>
-    </Button>,
-  );
-
-  const link = view.container.querySelector('a');
-  expect(link?.getAttribute('href')).toBe('/review');
-  expect(link?.classList.contains('codophon-button')).toBe(true);
-  expect(view.container.querySelector('button')).toBeNull();
-});
-
 test('runs actions in a pending transition', async () => {
   let resolveAction: (() => void) | null = null;
   const action = vi.fn(

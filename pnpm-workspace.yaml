@@ -1,26 +1,15 @@
+# Only these packages may run install scripts: Electron downloads its binary, esbuild picks its
+# platform binary, and native-keymap compiles a native module.
 allowBuilds:
-  '@google/genai': false
-  '@nkzw/mdx-editor': true
-  '@swc/core': true
   electron: true
   esbuild: true
   native-keymap: true
-  protobufjs: false
-  sharp: true
-blockExoticSubdeps: false
-minimumReleaseAgeExclude:
-  - '@nkzw/*'
-  - '@pierre/*'
+blockExoticSubdeps: true
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@1.4.0
   vite-plus: 1.4.0
   vitest: 5.1.0
 nodeLinker: hoisted
-onlyBuiltDependencies:
-  - '@nkzw/mdx-editor'
-  - '@swc/core'
-  - electron
-  - unrs-resolver
 overrides:
   extract-zip>yauzl: ^3.4.0
   vite@*: 'catalog:'
