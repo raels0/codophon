@@ -81,6 +81,7 @@ const codophon = {
   getMarkdownDocument: invoke('getMarkdownDocument'),
   getRepositoryFile: invoke('getRepositoryFile'),
   getRepositoryHistory: invoke('getRepositoryHistory'),
+  getRepositoryPreparation: invoke('getRepositoryPreparation'),
   getRepositoryState: (source) => {
     const initial = source ? undefined : initialRepositoryState;
     initialRepositoryState = undefined;
@@ -128,6 +129,7 @@ const codophon = {
   onWindowFullScreenChanged: (callback) =>
     subscribe('windowFullScreenChanged', (value) => callback(Boolean(value))),
   onRepositoryChanged: (callback) => subscribe('repositoryChanged', callback),
+  onRepositoryPreparation: (callback) => subscribe('repositoryPreparation', callback),
   onWalkthroughProgress: (callback) => subscribe('walkthroughProgress', callback),
   onRefreshRequest: (callback) => subscribe('refreshRequest', () => callback()),
   onUpdateStatusChanged: (callback) => subscribe('updateStatusChanged', callback),
@@ -136,6 +138,7 @@ const codophon = {
   selectAgentModel: invoke('selectAgentModel'),
   setAgentPrompt: invoke('setAgentPrompt'),
   openFile: invoke('openFile'),
+  openPullRequestElsewhere: invoke('openPullRequestElsewhere'),
   openRepositoryFolder: invoke('openRepositoryFolder'),
   resolvePullRequestUrl: invoke('resolvePullRequestUrl'),
   saveMarkdownDocument: invoke('saveMarkdownDocument'),

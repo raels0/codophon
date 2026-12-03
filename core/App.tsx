@@ -33,6 +33,7 @@ import {
   UpdatePill,
   WalkthroughOutdatedBanner,
 } from './app/components/Panels.tsx';
+import { RepositoryPreparationPanel } from './app/components/RepositoryPreparationPanel.tsx';
 import { ReviewBriefDialog } from './app/components/ReviewBriefDialog.tsx';
 import {
   preloadReviewMarkdown,
@@ -64,6 +65,7 @@ import {
 } from './app/hooks/useDocumentAppearance.ts';
 import { useInitialWindowReveal } from './app/hooks/useInitialWindowReveal.ts';
 import { usePullRequestViewedSync } from './app/hooks/usePullRequestViewedSync.ts';
+import { useRepositoryPreparation } from './app/hooks/useRepositoryPreparation.ts';
 import { useResizableSidebar } from './app/hooks/useResizableSidebar.ts';
 import { isAgentNotFoundCode } from './config/agents.ts';
 import { createDefaultConfig } from './config/defaults.ts';
@@ -185,6 +187,7 @@ export default function App({
   initialLaunchOptions?: CodophonLaunchOptions;
 } = {}) {
   const [loadError, setLoadError] = useState<RepositoryLoadError | null>(null);
+  const repositoryPreparation = useRepositoryPreparation();
   const [gitIdentity, setGitIdentity] = useState<GitIdentity | null>(null);
   const [history] = useState(() => new HistoryStore());
   const { entries: historyEntries } = useSyncExternalStore(history.subscribe, history.getSnapshot);
@@ -1325,6 +1328,10 @@ export default function App({
     async (kind: OpenReviewSourceKind, value: string) => {
       if (kind === 'pull-request') {
         const url = await window.codophon.resolvePullRequestUrl(value);
+        // A pull request from another repository opens in its own window.
+        if (await window.codophon.openPullRequestElsewhere(url)) {
+          return;
+        }
         await selectSource({ type: 'pull-request', url }, { throwOnError: true });
         return;
       }
@@ -1461,6 +1468,7 @@ export default function App({
     configLoaded &&
       Boolean(
         loadError ||
+        repositoryPreparation ||
         (state &&
           (state.files.length === 0 ||
             visibleFiles.length === 0 ||
@@ -1517,8 +1525,12 @@ export default function App({
 
   if (!state || !configLoaded) {
     return withAgentSettings(
-      <main className={`loading${launchOptions.walkthrough ? ' codex' : ' pulse'}`}>
-        {launchOptions.walkthrough ? (
+      <main
+        className={`loading${repositoryPreparation ? '' : launchOptions.walkthrough ? ' codex' : ' pulse'}`}
+      >
+        {repositoryPreparation ? (
+          <RepositoryPreparationPanel preparation={repositoryPreparation} />
+        ) : launchOptions.walkthrough ? (
           <WalkthroughProgress
             phase={walkthroughProgress.phase}
             responseLabelIndex={walkthroughProgress.responseLabelIndex}

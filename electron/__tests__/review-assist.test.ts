@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createChangedFile, repositoryState } from '../../core/__tests__/helpers/fixtures.ts';
 import type { ReviewAssistantRequest } from '../../core/types.ts';
@@ -343,6 +343,137 @@ test('uses pinned commits and the actual Git file list without reading a dirty, 
   expect(result.context?.warnings.join('\n')).toContain('Invalid repository path');
   expect(git('diff')).toContain('WRONG_DIRTY_CHECKOUT');
   expect(result.status).toBe('ready');
+});
+
+const createSearchRepository = () => {
+  const root = mkdtempSync(join(tmpdir(), 'codophon-review-search-'));
+  repositories.push(root);
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (path: string, contents: string | Buffer) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  };
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'core.autocrlf', 'false');
+  write('selected.ts', 'oldValue();\n');
+  write(
+    'src/Services/BillingService.cs',
+    'public class BillingService { string Mode = "BASE_ONLY"; }\n',
+  );
+  write('src/Startup.cs', 'services.AddSingleton<IBillingService, BillingService>();\n');
+  write('docs/odd name (v2).md', 'Notes about the BILLINGSERVICE client.\n');
+  write('assets/blob.dat', Buffer.from('BillingService\0binary'));
+  for (let index = 0; index < 50; index += 1)
+    write(`bulk/file-${String(index).padStart(2, '0')}.txt`, `bulkcaller ${index}\n`);
+  git('add', '.');
+  git('commit', '-qm', 'Before');
+  const baseSha = git('rev-parse', 'HEAD');
+  write('selected.ts', 'newValue();\n');
+  write(
+    'src/Services/BillingService.cs',
+    'public class BillingService { string Mode = "HEAD_ONLY"; }\n',
+  );
+  git('add', '.');
+  git('commit', '-qm', 'After');
+  const headSha = git('rev-parse', 'HEAD');
+  git('checkout', '-q', baseSha);
+  write('src/Startup.cs', 'WRONG_DIRTY_STARTUP\n');
+  write('src/Dirty.cs', 'BillingService WRONG_DIRTY_UNTRACKED\n');
+  const source = {
+    baseSha,
+    headSha,
+    provider: 'github' as const,
+    type: 'pull-request' as const,
+    url: 'https://github.com/example/repo/pull/42',
+  };
+  return { input: { ...state([file('selected.ts', '+newValue();')]), root, source }, source };
+};
+
+test('finds unchanged code by name in the exact PR commits, ignoring case and the checkout', async () => {
+  const { input, source } = createSearchRepository();
+  const run = vi
+    .fn<Run>()
+    .mockResolvedValueOnce({
+      reply: '',
+      requests: [
+        { path: '', search: 'billingservice', startLine: 1, view: 'after' },
+        { path: '', search: 'BASE_ONLY', startLine: 1, view: 'before' },
+        { path: 'src/Services/', search: 'BillingService', startLine: 1, view: 'after' },
+        { path: '', search: '', startLine: 1, view: 'after' },
+        { path: '', search: 'name-that-is-nowhere', startLine: 1, view: 'after' },
+        { path: '../outside/', search: 'BillingService', startLine: 1, view: 'after' },
+      ],
+      version: 1,
+    })
+    .mockResolvedValueOnce(answer);
+  const result = await readReviewAssistantReply(input, { ...request, source }, agent(run), {});
+  const prompt = run.mock.calls[1][1];
+  expect(result.status).toBe('ready');
+  expect(prompt).toContain('File names containing the text:\n- src/Services/BillingService.cs');
+  expect(prompt).toContain('src/Services/BillingService.cs:1: public class BillingService');
+  expect(prompt).toContain('HEAD_ONLY');
+  expect(prompt).toContain(
+    'src/Startup.cs:1: services.AddSingleton<IBillingService, BillingService>();',
+  );
+  expect(prompt).toContain('docs/odd name (v2).md:1: Notes about the BILLINGSERVICE client.');
+  expect(prompt).toContain('BASE_ONLY');
+  expect(prompt).toContain('under src/Services/');
+  expect(prompt).toContain('does not prove the code does not exist');
+  expect(prompt).toContain('needs one line of text');
+  expect(prompt).toContain('Invalid repository path');
+  expect(prompt).not.toContain('WRONG_DIRTY');
+  expect(prompt).not.toContain('assets/blob.dat');
+});
+
+test('pages through repository search results without losing the rest', async () => {
+  const { input, source } = createSearchRepository();
+  const run = vi
+    .fn<Run>()
+    .mockResolvedValueOnce({
+      reply: '',
+      requests: [{ path: '', search: 'bulkcaller', startLine: 1, view: 'after' }],
+      version: 1,
+    })
+    .mockResolvedValueOnce({
+      reply: '',
+      requests: [{ path: '', search: 'bulkcaller', startLine: 41, view: 'after' }],
+      version: 1,
+    })
+    .mockResolvedValueOnce(answer);
+  await readReviewAssistantReply(input, { ...request, source }, agent(run), {});
+  expect(run.mock.calls[1][1]).toContain('Matching lines 1–40 of 50. Continue at startLine 41.');
+  expect(run.mock.calls[1][1]).not.toContain('bulk/file-49.txt');
+  expect(run.mock.calls[2][1]).toContain('Matching lines 41–50 of 50.');
+  expect(run.mock.calls[2][1]).toContain('bulk/file-49.txt:1: bulkcaller 49');
+});
+
+test('explains when a repository search is unavailable instead of failing the answer', async () => {
+  const run = vi
+    .fn<Run>()
+    .mockResolvedValueOnce(requestMore('after', '', 1, 'shared'))
+    .mockResolvedValueOnce(answer);
+  const result = await readReviewAssistantReply(state(), request, agent(run), {});
+  expect(result.status).toBe('ready');
+  expect(run.mock.calls[1][1]).toContain('needs the saved before/after commits');
+});
+
+test('shows a plain Markdown answer instead of failing, but not a damaged JSON attempt', async () => {
+  const markdown = '`assess` is the entry point.\n\n\n- It runs the triage.';
+  const plain = await read(state(), { text: markdown });
+  expect(plain.result).toMatchObject({
+    reply: '`assess` is the entry point.\n\n- It runs the triage.',
+    status: 'ready',
+  });
+  const damaged = await read(state(), { text: '```json\n{"version":1,"reply":"Cut off' });
+  expect(damaged.result.status).toBe('unavailable');
+});
+
+test('keeps a finished answer that leaves out the empty request list', async () => {
+  const { result } = await read(state(), { reply: 'Use the helper.', version: 1 });
+  expect(result).toMatchObject({ reply: 'Use the helper.', status: 'ready' });
 });
 
 test('rejects changed PR commits before asking the assistant', async () => {

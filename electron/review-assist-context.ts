@@ -1,7 +1,13 @@
 import type { RepositoryState, ReviewAssistantRequest } from '../core/types.ts';
 import { parseCommitNameStatus } from './git-state/commit.ts';
-import { git, validateRepositoryPath, MANUAL_TEXT_FILE_LIMIT } from './git-state/common.ts';
+import {
+  git,
+  validateRepositoryPath,
+  MANUAL_TEXT_FILE_LIMIT,
+  isPartialClone,
+} from './git-state/common.ts';
 import { readGitFiles } from './git-state/git-files.ts';
+import { searchSnapshot } from './snapshot-search.ts';
 export type ContextRead = {
   path: string;
   view: 'files' | 'changes' | 'before' | 'after';
@@ -272,12 +278,48 @@ const createReviewAssistantContext = async (
       'Not every file’s changes are included. Additional text changes can be requested.',
     );
 
+  const searchVersion = async (read: ContextRead & { view: 'before' | 'after' }) => {
+    const term = read.search.trim();
+    if (!commits)
+      return 'Repository search needs the saved before/after commits, which are unavailable for this review.';
+    if (term.length < 2 || term.length > 200 || /[\0\r\n]/.test(term))
+      return 'Repository search needs one line of text, 2 to 200 characters long. To read one file, give its path.';
+    let directory = '';
+    if (read.path) {
+      try {
+        directory = validateRepositoryPath(read.path).replaceAll('\\', '/');
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        warnings.add(`${read.path}: ${reason}`);
+        return `Could not search ${read.path}: ${reason}`;
+      }
+      if (!directory.endsWith('/')) directory += '/';
+    }
+    const result = await searchSnapshot({
+      directory,
+      label: read.view,
+      partial: await isPartialClone(state.root),
+      ref: commits[read.view],
+      root: state.root,
+      startLine: read.startLine,
+      term,
+    });
+    for (const warning of result.warnings) warnings.add(warning);
+    return supply(`Search: ${term} (${read.view})`, result.text);
+  };
+
   const readContext = async (read: ContextRead) => {
     if (read.view === 'files')
       return supply(
         'Changed-file list',
         readPage(index, read.startLine, PAGE_CHARS, read.search).text,
       );
+    // An empty path (or a folder) with search text looks across the whole version, not one file.
+    if (
+      (read.view === 'before' || read.view === 'after') &&
+      (!read.path || read.path.endsWith('/'))
+    )
+      return searchVersion({ ...read, view: read.view });
     if (!read.path) {
       if (read.view !== 'changes' || !read.search)
         throw new Error('Searching all changed files requires text to search for.');

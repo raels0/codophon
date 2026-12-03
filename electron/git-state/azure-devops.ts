@@ -14,7 +14,13 @@ import type {
 } from './azure-devops-api.ts';
 import { createAzureDevOpsClient } from './azure-devops-api.ts';
 import { listRepositoryHistory } from './commit.ts';
-import { readRepositoryRoot, git, gitOrEmpty } from './common.ts';
+import {
+  readRepositoryRoot,
+  git,
+  gitOrEmpty,
+  prefetchComparisonBlobs,
+  RepositoryMismatchError,
+} from './common.ts';
 import {
   readComparisonImageContent,
   readComparisonSectionContent,
@@ -40,8 +46,8 @@ const selectRemote = (repoRoot: string, pr: ReturnType<typeof parseAzureDevOpsPu
       candidate.projectPath.toLowerCase() === pr.projectPath.toLowerCase(),
   );
   if (!remote) {
-    throw new Error(
-      `PR ${pr.projectPath}#${pr.number} does not match an Azure DevOps remote in this repository. Open its repository first.`,
+    throw new RepositoryMismatchError(
+      `PR ${pr.projectPath}#${pr.number} does not match an Azure DevOps remote in this repository.`,
     );
   }
   return remote;
@@ -89,7 +95,9 @@ const resolveAzureDevOpsContentRefs = async (
       await git(repoRoot, ['fetch', '--no-tags', '--no-write-fetch-head', '--', source, sha]);
     }
   }
-  return { base: (await git(repoRoot, ['merge-base', target, head])).trim(), head };
+  const base = (await git(repoRoot, ['merge-base', target, head])).trim();
+  await prefetchComparisonBlobs(repoRoot, base, head);
+  return { base, head };
 };
 
 const normalizeAuthor = (author: AzureIdentity | undefined) => ({

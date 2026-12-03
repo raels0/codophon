@@ -144,6 +144,50 @@ const gitBufferWithInput = (
     child.stdin.end(input);
   });
 
+/** Remove ANSI escape sequences (colors, cursor movement, OSC) from text. */
+const stripAnsi = (text: string) =>
+  text.replaceAll(
+    // eslint-disable-next-line no-control-regex
+    /\u001B(?:\[[0-9;?]*[ -\/]*[@-~]|\][^\u0007\u001B]*(?:\u0007|\u001B\\)?|[@-Z\\^_])/g,
+    '',
+  );
+
+/**
+ * Run a Git command, forwarding its output (hook output and clone progress included) as plain
+ * text as it arrives. A failure rejects with everything Git printed.
+ */
+const gitStreaming = (
+  repoPath: string,
+  args: ReadonlyArray<string>,
+  onOutput: ((chunk: string) => void) | undefined,
+  options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
+): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const child = spawn('git', ['-C', repoPath, ...args], {
+      cwd: repoPath,
+      env: options.env ?? process.env,
+      signal: options.signal,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let combined = '';
+    const forward = (data: Buffer) => {
+      const chunk = stripAnsi(data.toString()).replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+      combined += chunk;
+      onOutput?.(chunk);
+    };
+    child.stdout.on('data', forward);
+    child.stderr.on('data', forward);
+    child.on('error', reject);
+    child.on('close', (exitCode) => {
+      if (exitCode === 0) {
+        resolve();
+      } else {
+        reject(new Error(combined.trim() || `git exited with status ${exitCode}`));
+      }
+    });
+  });
+
 const EAGER_TEXT_FILE_LIMIT = 1024 * 1024;
 const MANUAL_TEXT_FILE_LIMIT = 2 * 1024 * 1024;
 const IMAGE_FILE_LIMIT = 32 * 1024 * 1024;
@@ -819,7 +863,35 @@ const gitOrEmpty = async (repoRoot: string, args: ReadonlyArray<string>) => {
   }
 };
 
+/** The review's repository is not the one Codophon was pointed at, so it needs its own copy. */
+class RepositoryMismatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RepositoryMismatchError';
+  }
+}
+
+const isMissingRepositoryError = (error: unknown) =>
+  error instanceof RepositoryMismatchError ||
+  /not a git repository/i.test(error instanceof Error ? error.message : String(error));
+
+const isPartialClone = async (repoRoot: string) =>
+  (await gitOrEmpty(repoRoot, ['config', '--get-regexp', '^remote\\..*\\.promisor$']))
+    .split('\n')
+    .some((line) => /\s(?:true|yes|on|1)$/i.test(line.trim()));
+
+/**
+ * A partial clone downloads file contents one object at a time as they are first read. Diffing
+ * the comparison asks for every changed file in a single request, so reads that follow are local.
+ */
+const prefetchComparisonBlobs = async (repoRoot: string, base: string, head: string) => {
+  if (await isPartialClone(repoRoot)) {
+    await gitOrEmpty(repoRoot, ['diff', '--numstat', '--no-ext-diff', '--no-textconv', base, head]);
+  }
+};
+
 export {
+  RepositoryMismatchError,
   chunk,
   createEmptyFileContent,
   createLargeBlobResult,
@@ -844,8 +916,12 @@ export {
   git,
   gitBufferWithInput,
   gitOrEmpty,
+  gitStreaming,
+  isMissingRepositoryError,
+  isPartialClone,
   normalizeStatus,
   parseStatus,
+  prefetchComparisonBlobs,
   readFileStat,
   readGitFile,
   readGitImageFile,

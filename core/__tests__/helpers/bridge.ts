@@ -65,6 +65,7 @@ export const createFakeBridge = (
     entries: [],
     root: '/repo',
   })),
+  getRepositoryPreparation: vi.fn(async () => null),
   getRepositoryState: vi.fn(async () => repositoryState({ files: [] })),
   getReviewBriefComments: vi.fn(async () => []),
   getTerminalHelperStatus: vi.fn(async () => ({
@@ -96,12 +97,14 @@ export const createFakeBridge = (
   onOpenReviewSource: vi.fn(() => () => {}),
   onRefreshRequest: vi.fn(() => () => {}),
   onRepositoryChanged: vi.fn(() => () => {}),
+  onRepositoryPreparation: vi.fn(() => () => {}),
   onUpdateStatusChanged: vi.fn(() => () => {}),
   onWalkthroughCommitOutput: vi.fn(() => () => {}),
   onWalkthroughProgress: vi.fn(() => () => {}),
   onWindowFullScreenChanged: vi.fn(() => () => {}),
   openConfigFile: vi.fn(async () => {}),
   openFile: vi.fn(async () => {}),
+  openPullRequestElsewhere: vi.fn(async () => false),
   openRepositoryFolder: vi.fn(async () => {}),
   resolvePullRequestUrl: vi.fn(async () => 'https://github.com/owner/repo/pull/1'),
   saveMarkdownDocument: vi.fn(async (request) => ({

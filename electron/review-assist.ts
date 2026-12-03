@@ -37,7 +37,21 @@ const reviewAssistantSchema = {
   type: 'object',
 };
 
+// The shared parser wraps output that is not JSON as `{ text }`. Models sometimes answer a plain
+// question in Markdown; that is still the answer, unlike a damaged attempt at the JSON format.
+const readPlainReply = (input: unknown) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const keys = Object.keys(input);
+  const text = keys.length === 1 && keys[0] === 'text' ? (input as { text: unknown }).text : null;
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const damagedJson =
+    /^\s*(?:```(?:json)?\s*)?\{/.test(text) && /"(?:reply|requests|version)"\s*:/.test(text);
+  return damagedJson ? null : text;
+};
+
 const readResponse = (input: unknown): { reply: string; requests: ContextRead[] } => {
+  const plain = readPlainReply(input);
+  if (plain !== null) return { reply: plain.replace(/\n{3,}/g, '\n\n').trim(), requests: [] };
   if (
     !input ||
     typeof input !== 'object' ||
@@ -47,10 +61,11 @@ const readResponse = (input: unknown): { reply: string; requests: ContextRead[] 
     input.version !== 1
   ) {
     throw new Error(
-      'The assistant did not return an answer or a valid request for more context. Ask again.',
+      'The assistant’s response was not in a form Codophon could read, so no answer was shown. Ask again.',
     );
   }
-  const requests = 'requests' in input ? input.requests : undefined;
+  // A model that has finished answering sometimes leaves out the empty `requests` list.
+  const requests = 'requests' in input && input.requests != null ? input.requests : [];
   if (
     !Array.isArray(requests) ||
     requests.length > 6 ||

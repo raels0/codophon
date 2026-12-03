@@ -211,6 +211,17 @@ export type WalkthroughProgressEvent = {
   phase: WalkthroughProgressPhase;
 };
 
+/** A review's repository is being downloaded because it is not on this computer yet. */
+export type RepositoryPreparation = {
+  /** What Git is doing right now, such as "Downloading history". */
+  label?: string;
+  /** Progress of the current step as a whole number, when Git reports it. */
+  percent?: number;
+  /** The repository being downloaded, such as `owner/name`. */
+  repository: string;
+  stage: 'downloading' | 'opening';
+};
+
 export type CodophonMarkdownDocument = {
   content: string;
   id: string;

@@ -42,9 +42,32 @@ an account with access to the Azure DevOps organization. You need
 access to the PR and Git access to the repo, not an Azure subscription. If the wrong tenant
 is selected, use `az login --tenant <tenant-id> --allow-no-subscriptions`.
 
-Clone the repo using its Azure DevOps **Clone** URL if you haven't already. In Codophon, open that
-checkout with **File > Open Folder**, then use **+ > Open PR** and paste the full PR URL. Both
-`dev.azure.com` and `*.visualstudio.com` links work. You don't need to check out the PR branch.
+Open the PR from **+ > Open PR** and paste the full PR URL. Both `dev.azure.com` and
+`*.visualstudio.com` links work. You don't need to check out the PR branch.
+
+If you already have the repo cloned, open that checkout with **File > Open Folder** first and the PR
+loads from it. If you don't, Codophon downloads the repo for you; see
+[PRs from repositories you haven't cloned](#prs-from-repositories-you-havent-cloned).
+
+## PRs from repositories you haven't cloned
+
+You don't need a local clone to review a PR. Paste a GitHub or Azure DevOps PR URL with **+ > Open
+PR**, or pass it to `codophon`, and if the PR belongs to a repository Codophon can't find locally,
+it opens in its own window and downloads the repository first. The window shows what Git is doing
+and how far along it is, because a large repository can take a few minutes the first time.
+
+Codophon keeps a lightweight copy: the full history, but file contents only as you read them, and
+only top-level files checked out. The PR's changed files are fetched in one request, so the diff
+opens with full context. Later PRs from the same repository reuse the copy and open in seconds.
+
+The copies live in the `repositories` folder inside Codophon's data folder (on Windows,
+`%APPDATA%\codophon\repositories`). Delete any folder there to reclaim space, and Codophon
+downloads it again next time. Downloads use your existing Git sign-in, the same one `git clone`
+uses for that host. If one fails, Codophon says which host to sign in to.
+
+Text search in **Ask** works differently on these copies, since searching file contents would mean
+downloading the whole repository. Ask can still find any file by name, and it searches text inside a
+folder it names or inside files whose names match.
 
 ## Use GitHub Copilot in Codophon
 
@@ -199,9 +222,12 @@ Light/dark appearance remains controlled separately by `settings.theme`.
 
 **Ask** uses your selection as a starting point, not a boundary. It receives the
 changed-file list and changes across the review. For pull requests, it can read
-related files from the exact before/after commits without using your checkout.
-Large reviews are read in smaller pieces, with additional file and text lookups
-when needed.
+related files from the exact before/after commits without using your checkout. It
+can also search every file name and line of text at those commits, ignoring case, to
+find code the PR doesn't touch, like a service you ask whether the change is
+consistent with. That search covers this repository only, so a service that lives
+in another repository or package won't be found. Large reviews are read in smaller
+pieces, with additional file and text lookups when needed.
 
 Each answer includes an expandable context summary with the saved version and any
 missing or shortened material. If the review or question changes while an answer
