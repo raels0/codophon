@@ -9,6 +9,7 @@ import {
   createTemporaryEnvironment,
 } from '../../core/__tests__/helpers/resources.ts';
 import {
+  findManagedPullRequestSession,
   findMatchingSession,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
@@ -183,4 +184,22 @@ test('window identity matching requires exact identity matches', () => {
     findMatchingSession({ key: 'repo-a\0pull-request:elsewhere#9' }, sessions),
   ).toBeUndefined();
   expect(findMatchingSession(null, sessions)).toBeNull();
+});
+
+test('a pull request opened from a downloaded copy is recognised by its link alone', () => {
+  const pullRequest = {
+    type: 'pull-request' as const,
+    url: 'https://github.com/acme/widgets/pull/4',
+  };
+  const sessions = [
+    { identity: { sourceKey: 'pull-request:acme/widgets#4' }, managed: false },
+    { identity: { sourceKey: 'pull-request:acme/widgets#5' }, managed: true },
+    { identity: { sourceKey: 'pull-request:acme/widgets#4' }, managed: true },
+  ];
+  const identity = { sourceKey: 'pull-request:acme/widgets#4' };
+  expect(findManagedPullRequestSession(identity, pullRequest, sessions)).toBe(sessions[2]);
+  expect(
+    findManagedPullRequestSession(identity, { type: 'working-tree' }, sessions),
+  ).toBeUndefined();
+  expect(findManagedPullRequestSession(null, pullRequest, sessions)).toBeUndefined();
 });

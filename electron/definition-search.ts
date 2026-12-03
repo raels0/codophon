@@ -160,23 +160,32 @@ const parseGrepOutput = (output: string, revision: string | null) => {
 };
 
 const createAbortError = () => {
-  const error = new Error('Definition search was cancelled.');
+  const error = new Error('Git was cancelled.');
   error.name = 'AbortError';
   return error;
 };
 
-const runBoundedGitGrep = (
+/**
+ * Runs a read-only Git query and stops it once it has produced `maxMatches` lines or
+ * `maxOutputBytes`, or after `timeoutMs`. A timeout rejects unless `onTimeout` is `'partial'`, which
+ * returns what was read so far; `onStop` reports whether the output was cut off by a limit or time.
+ */
+const runBoundedGit = (
   repoPath: string,
   args: ReadonlyArray<string>,
   {
     maxMatches = MAX_SEARCH_MATCHES,
     maxOutputBytes = MAX_SEARCH_OUTPUT_BYTES,
+    onStop,
+    onTimeout = 'reject',
     signal,
     spawnProcess = spawn,
     timeoutMs = SEARCH_TIMEOUT_MS,
   }: {
     maxMatches?: number;
     maxOutputBytes?: number;
+    onStop?: (reason: 'limit' | 'timeout') => void;
+    onTimeout?: 'partial' | 'reject';
     signal?: AbortSignal;
     spawnProcess?: typeof spawn;
     timeoutMs?: number;
@@ -266,9 +275,10 @@ const runBoundedGitGrep = (
       cleanup();
       if (stopReason === 'aborted') {
         reject(createAbortError());
-      } else if (stopReason === 'timeout') {
-        reject(new Error('Definition search timed out.'));
-      } else if (code === 0 || code === 1 || stopReason === 'limit') {
+      } else if (stopReason === 'timeout' && onTimeout === 'reject') {
+        reject(new Error('Git timed out.'));
+      } else if (code === 0 || code === 1 || stopReason) {
+        if (stopReason) onStop?.(stopReason);
         resolve(Buffer.concat(stdout).toString('utf8'));
       } else {
         reject(
@@ -355,7 +365,7 @@ const findDefinitions = async (
     else if (snapshot.untracked) args.push('--untracked');
     if (snapshot.revision) args.push(snapshot.revision);
     args.push('--', ...pathspecs);
-    const output = await runBoundedGitGrep(repoPath, args, options);
+    const output = await runBoundedGit(repoPath, args, options);
     const currentDirectory = dirname(currentPath);
     const candidates = parseGrepOutput(output, snapshot.revision)
       .filter((match) => containsIdentifier(request.identifier, match.line))
@@ -427,5 +437,5 @@ export {
   createDefinitionSearchCoordinator,
   findDefinitions,
   parseGrepOutput,
-  runBoundedGitGrep,
+  runBoundedGit,
 };

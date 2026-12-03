@@ -9,6 +9,7 @@ import { writeReloadSelection } from '../lib/reload-selection.ts';
 import type {
   ChangedFile,
   NarrativeWalkthrough,
+  RepositoryPreparation,
   RepositoryState,
   ReviewSource,
   WalkthroughProgressEvent,
@@ -237,6 +238,101 @@ test('keeps source-loading errors in the open-source dialog', async () => {
   expect(app.container.querySelector('.app-shell')).not.toBeNull();
   expect(app.container.textContent).not.toContain('Unable to read repository');
 });
+
+test('shows what is being downloaded while a pull request from another repository loads', async () => {
+  let announce: ((preparation: RepositoryPreparation | null) => void) | null = null;
+  const pending = Promise.withResolvers<RepositoryState>();
+  window.codophon = createFakeBridge({
+    getRepositoryPreparation: vi.fn(async () => ({
+      label: 'Downloading history',
+      percent: 42,
+      repository: 'acme/widgets',
+      stage: 'downloading' as const,
+    })),
+    getRepositoryState: vi.fn(() => pending.promise),
+    onRepositoryPreparation: vi.fn((callback) => {
+      announce = callback;
+      return () => {};
+    }),
+  });
+
+  await using view = await renderReact(<App />);
+  await waitFor(() => expect(view.container.textContent).toContain('Downloading acme/widgets'));
+  expect(view.container.textContent).toContain('Downloading history 42%');
+  expect(view.container.querySelector('progress')?.value).toBe(42);
+  expect(view.container.textContent).toContain('first time');
+  expect(view.container.textContent).not.toContain('Thinking…');
+
+  await act(async () =>
+    announce?.({
+      label: 'Processing history',
+      percent: 7,
+      repository: 'acme/widgets',
+      stage: 'downloading',
+    }),
+  );
+  expect(view.container.textContent).toContain('Processing history 7%');
+
+  await act(async () => announce?.({ repository: 'acme/widgets', stage: 'opening' }));
+  expect(view.container.textContent).toContain('Opening acme/widgets');
+  expect(view.container.textContent).toContain('Fetching the pull request’s changes');
+  expect(view.container.querySelector('progress')).toBeNull();
+
+  await act(async () => {
+    announce?.(null);
+    pending.resolve(repositoryState);
+  });
+  await waitFor(() => expect(view.container.querySelector('.app-shell')).not.toBeNull());
+  expect(view.container.textContent).not.toContain('Opening acme/widgets');
+});
+
+const openPullRequestFromDialog = async (app: { container: HTMLElement }, listener: () => void) => {
+  await waitFor(() => expect(app.container.querySelector('.app-shell')).not.toBeNull());
+  await act(async () => listener());
+  const input = app.container.querySelector<HTMLInputElement>('#open-review-source-input');
+  const form = app.container.querySelector('form.open-review-source-dialog');
+  if (!input || !form) {
+    throw new Error('Expected the open pull request dialog.');
+  }
+  await setInputValue(input, 'https://dev.azure.com/acme/project/_git/widgets/pullrequest/7');
+  await act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+};
+
+test.each([
+  ['another repository', true, 1],
+  ['this repository', false, 2],
+])(
+  'opens a pull request from %s without losing track of where it loads',
+  async (_name, elsewhere, loads) => {
+    const listeners: Array<Parameters<Window['codophon']['onOpenReviewSource']>[0]> = [];
+    const url = 'https://dev.azure.com/acme/project/_git/widgets/pullrequest/7';
+    const getRepositoryState = vi.fn(async () => repositoryState);
+    const openPullRequestElsewhere = vi.fn(async () => elsewhere);
+    window.codophon = createFakeBridge({
+      getRepositoryState,
+      onOpenReviewSource: vi.fn((callback) => {
+        listeners.push(callback);
+        return () => {};
+      }),
+      openPullRequestElsewhere,
+      resolvePullRequestUrl: vi.fn(async () => url),
+    });
+
+    await using app = await renderReact(<App />);
+    await openPullRequestFromDialog(app, () => listeners[0]?.('pull-request'));
+
+    await waitFor(() =>
+      expect(app.container.querySelector('.open-review-source-dialog')).toBeNull(),
+    );
+    expect(openPullRequestElsewhere).toHaveBeenCalledWith(url);
+    expect(getRepositoryState).toHaveBeenCalledTimes(loads);
+    if (!elsewhere) {
+      expect(getRepositoryState).toHaveBeenLastCalledWith({ type: 'pull-request', url });
+    }
+  },
+);
 
 test('repository reload restores the selected file when it still exists', async () => {
   const firstFile = createChangedFile('src/first.ts');

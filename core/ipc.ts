@@ -25,6 +25,7 @@ import type {
   NarrativeWalkthroughResult,
   OpenReviewSourceKind,
   RepositoryHistory,
+  RepositoryPreparation,
   ReviewBriefPostedComment,
   RepositoryFileDocument,
   RepositoryState,
@@ -72,6 +73,8 @@ export type Invoke = {
   ) => Promise<NarrativeWalkthroughResult>;
   getRepositoryFile: (path: string) => Promise<RepositoryFileDocument>;
   getRepositoryHistory: (limit?: number, source?: ReviewSource) => Promise<RepositoryHistory>;
+  /** The download this window is waiting for, so a window that opens mid-download can show it. */
+  getRepositoryPreparation: () => Promise<RepositoryPreparation | null>;
   getRepositoryState: (source?: ReviewSource) => Promise<RepositoryState>;
   getReviewBriefComments: (
     source: Extract<ReviewSource, { type: 'pull-request' }>,
@@ -85,6 +88,8 @@ export type Invoke = {
   isWindowFullScreen: () => Promise<boolean>;
   openConfigFile: () => Promise<void>;
   openFile: (path: string, lineNumber?: number) => Promise<void>;
+  /** Opens a pull request from another repository in its own window; false means load it here. */
+  openPullRequestElsewhere: (url: string) => Promise<boolean>;
   openRepositoryFolder: () => Promise<void>;
   resolvePullRequestUrl: (value: string) => Promise<string>;
   saveMarkdownDocument: (
@@ -117,6 +122,7 @@ export type Events = {
   openReviewSource: (kind: OpenReviewSourceKind) => void;
   refreshRequest: () => void;
   repositoryChanged: (change: { root: string }) => void;
+  repositoryPreparation: (preparation: RepositoryPreparation | null) => void;
   updateStatusChanged: (status: CodophonUpdateStatus) => void;
   walkthroughCommitOutput: (chunk: string) => void;
   walkthroughProgress: (progress: WalkthroughProgressEvent) => void;

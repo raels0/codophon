@@ -1,5 +1,75 @@
-import { expect, test } from 'vite-plus/test';
-import { parseRemoteUrl, parseReviewUrl } from '../review-source.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vite-plus/test';
+import {
+  getReviewCloneUrl,
+  parseRemoteUrl,
+  parseReviewUrl,
+  readReviewRemotes,
+  repositoryMatchesReview,
+} from '../review-source.ts';
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { force: true, recursive: true });
+});
+
+const repositoryWithRemote = (url: string) => {
+  const directory = mkdtempSync(join(tmpdir(), 'codophon-review-source-'));
+  directories.push(directory);
+  execFileSync('git', ['init', '-q'], { cwd: directory });
+  execFileSync('git', ['remote', 'add', 'origin', url], { cwd: directory });
+  return directory;
+};
+
+test('getReviewCloneUrl points at the repository a review belongs to', () => {
+  const clone = (value: string) => {
+    const review = parseReviewUrl(value);
+    if (!review) throw new Error(`Expected ${value} to be a review URL.`);
+    return getReviewCloneUrl(review);
+  };
+  expect(clone('https://github.com/raels0/codophon/pull/1728/files')).toBe(
+    'https://github.com/raels0/codophon.git',
+  );
+  expect(clone('https://dev.azure.com/acme/My%20Project/_git/Widgets/pullrequest/7')).toBe(
+    'https://dev.azure.com/acme/My%20Project/_git/Widgets',
+  );
+  expect(clone('https://acme.visualstudio.com/Project/_git/Widgets/pullrequest/7')).toBe(
+    'https://acme.visualstudio.com/Project/_git/Widgets',
+  );
+});
+
+test('repositoryMatchesReview recognises a partial clone, whose fetch remote lists its filter', () => {
+  const azure = parseReviewUrl('https://dev.azure.com/acme/project/_git/widgets/pullrequest/3');
+  if (!azure) throw new Error('Expected a review URL.');
+  const clone = repositoryWithRemote('https://dev.azure.com/acme/project/_git/widgets');
+  execFileSync('git', ['config', 'remote.origin.promisor', 'true'], { cwd: clone });
+  execFileSync('git', ['config', 'remote.origin.partialclonefilter', 'blob:none'], { cwd: clone });
+  expect(execFileSync('git', ['remote', '-v'], { cwd: clone, encoding: 'utf8' })).toContain(
+    '(fetch) [blob:none]',
+  );
+  expect(readReviewRemotes(clone).map(({ direction }) => direction)).toContain('fetch');
+  expect(repositoryMatchesReview(clone, azure)).toBe(true);
+});
+
+test('repositoryMatchesReview recognises a local clone of the same repository only', () => {
+  const github = parseReviewUrl('https://github.com/Acme/Widgets/pull/3');
+  const azure = parseReviewUrl('https://dev.azure.com/acme/project/_git/widgets/pullrequest/3');
+  if (!github || !azure) throw new Error('Expected review URLs.');
+  const githubClone = repositoryWithRemote('git@github.com:acme/widgets.git');
+  const azureClone = repositoryWithRemote('https://dev.azure.com/acme/project/_git/widgets');
+  expect(repositoryMatchesReview(githubClone, github)).toBe(true);
+  expect(repositoryMatchesReview(githubClone, azure)).toBe(false);
+  expect(repositoryMatchesReview(azureClone, azure)).toBe(true);
+  expect(repositoryMatchesReview(azureClone, github)).toBe(false);
+  expect(
+    repositoryMatchesReview(repositoryWithRemote('git@github.com:acme/other.git'), github),
+  ).toBe(false);
+  expect(repositoryMatchesReview(join(tmpdir(), 'codophon-not-a-repository'), github)).toBe(false);
+});
 
 test('parseReviewUrl reads canonical GitHub pull request URLs', () => {
   expect(parseReviewUrl('https://github.com/raels0/codophon/pull/1728')).toEqual({

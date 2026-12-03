@@ -10,7 +10,7 @@ import {
   createDefinitionSearchCoordinator,
   findDefinitions,
   parseGrepOutput,
-  runBoundedGitGrep,
+  runBoundedGit,
 } from '../definition-search.ts';
 
 const request = {
@@ -152,7 +152,7 @@ const createFakeGitProcess = () => {
 test('stops git grep after the global result limit', async () => {
   const child = createFakeGitProcess();
   const kill = vi.spyOn(child, 'kill');
-  const output = runBoundedGitGrep('/repo', ['grep'], {
+  const output = runBoundedGit('/repo', ['grep'], {
     maxMatches: 2,
     maxOutputBytes: 1024,
     spawnProcess: (() => child) as unknown as typeof import('node:child_process').spawn,
@@ -171,7 +171,7 @@ test('stops git grep after the global result limit', async () => {
 test('stops git grep at the global output byte limit', async () => {
   const child = createFakeGitProcess();
   const kill = vi.spyOn(child, 'kill');
-  const output = runBoundedGitGrep('/repo', ['grep'], {
+  const output = runBoundedGit('/repo', ['grep'], {
     maxMatches: 100,
     maxOutputBytes: 32,
     spawnProcess: (() => child) as unknown as typeof import('node:child_process').spawn,
@@ -186,13 +186,28 @@ test('stops git grep at the global output byte limit', async () => {
 test('kills git grep when the search times out', async () => {
   const child = createFakeGitProcess();
   const kill = vi.spyOn(child, 'kill');
-  const output = runBoundedGitGrep('/repo', ['grep'], {
+  const output = runBoundedGit('/repo', ['grep'], {
     spawnProcess: (() => child) as unknown as typeof import('node:child_process').spawn,
     timeoutMs: 1,
   });
 
   await expect(output).rejects.toThrow('timed out');
   expect(kill).toHaveBeenCalledOnce();
+});
+
+test('returns what git had printed when a partial search times out', async () => {
+  const child = createFakeGitProcess();
+  const onStop = vi.fn();
+  const output = runBoundedGit('/repo', ['grep'], {
+    onStop,
+    onTimeout: 'partial',
+    spawnProcess: (() => child) as unknown as typeof import('node:child_process').spawn,
+    timeoutMs: 25,
+  });
+  child.stdout.write('src/a.ts\u00001\u0000function value() {}\n');
+
+  expect(await output).toBe('src/a.ts\u00001\u0000function value() {}\n');
+  expect(onStop).toHaveBeenCalledWith('timeout');
 });
 
 test('coalesces repeated searches by cancelling the previous process signal', async () => {

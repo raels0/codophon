@@ -18,6 +18,7 @@ import { getCommandEnvironment } from '../login-shell-environment.ts';
 import { parseReviewUrl } from '../review-source.ts';
 import {
   IMAGE_FILE_LIMIT,
+  RepositoryMismatchError,
   bufferToImageRevision,
   createSummary,
   formatBytes,
@@ -26,6 +27,7 @@ import {
   git,
   readRepositoryRoot,
   gitOrEmpty,
+  prefetchComparisonBlobs,
   summarizeContent,
   validateRepositoryPath,
 } from './common.ts';
@@ -283,7 +285,7 @@ const selectPullRequestRemote = async (
     }
   }
 
-  throw new Error(
+  throw new RepositoryMismatchError(
     `Pull request ${pullRequest.owner}/${pullRequest.repo} does not match a GitHub remote in this repository.`,
   );
 };
@@ -887,7 +889,9 @@ const resolvePullRequestContentRefs = async (
   }
 
   const mergeBase = (await gitOrEmpty(repoRoot, ['merge-base', baseRef, headRef])).trim();
-  return mergeBase ? { base: mergeBase, head: headRef } : null;
+  if (!mergeBase) return null;
+  await prefetchComparisonBlobs(repoRoot, mergeBase, headRef);
+  return { base: mergeBase, head: headRef };
 };
 
 /**

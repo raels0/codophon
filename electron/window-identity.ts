@@ -208,7 +208,25 @@ const findMatchingSession = <T extends { identity: Pick<WindowIdentity, 'key'> |
   sessions: Iterable<T>,
 ) => identity && Array.from(sessions).find((session) => session.identity?.key === identity.key);
 
+/**
+ * A pull request opened from a downloaded copy is keyed by that copy's folder, which the launch
+ * that opened it never knew, so the same pull request is recognised by its link alone.
+ */
+const findManagedPullRequestSession = <
+  T extends { identity: Pick<WindowIdentity, 'sourceKey'> | null; managed: boolean },
+>(
+  identity: Pick<WindowIdentity, 'sourceKey'> | null,
+  source: ReviewSource | undefined,
+  sessions: Iterable<T>,
+) =>
+  identity && source?.type === 'pull-request'
+    ? Array.from(sessions).find(
+        (session) => session.managed && session.identity?.sourceKey === identity.sourceKey,
+      )
+    : undefined;
+
 export {
+  findManagedPullRequestSession,
   findMatchingSession,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,

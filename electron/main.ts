@@ -51,15 +51,18 @@ import {
 import { readAzureDevOpsReviewBriefComments } from './git-state/azure-devops.ts';
 import { readKeyboardLayout, watchKeyboardLayout } from './keyboard-layout.ts';
 import { getInitialRepositoryPath, readLaunch } from './main/launch-request.ts';
+import { readWithManagedRepository } from './main/pull-request-repository.ts';
+import { createManagedRepositories } from './managed-repositories.ts';
 import { renderOpenCodeCommand } from './opencode.ts';
 import { createPendingCommentsClipboardController } from './pending-comments.ts';
 import { readReviewAssistantReply } from './review-assist.ts';
-import { parseReviewUrl, resolveReviewUrl } from './review-source.ts';
+import { parseReviewUrl, repositoryMatchesReview, resolveReviewUrl } from './review-source.ts';
 import { createUpdater, fetchLatestRelease, getInstallTarget } from './updater.ts';
 import { readCommitMessageReply } from './walkthrough-commit-message.ts';
 import { createWalkthroughCommit } from './walkthrough-commit.ts';
 import { loadWalkthrough } from './walkthrough-service.ts';
 import {
+  findManagedPullRequestSession,
   findMatchingSession,
   type WindowIdentity,
   getWindowIdentity,
@@ -79,6 +82,7 @@ import type { CodophonConfig } from '../core/config/types.ts';
 import type {
   CodophonLaunchOptions,
   CodophonTheme,
+  RepositoryPreparation,
   RepositoryState,
   ReviewSource,
 } from '../core/types.ts';
@@ -131,6 +135,10 @@ type WindowSession = {
   repositoryPath: string;
   identity: WindowIdentity | null;
   launch: CodophonLaunchOptions;
+  /** Whether the review was loaded from a downloaded copy rather than the user's own clone. */
+  managed: boolean;
+  /** The download this window is waiting for, if any. */
+  preparation: RepositoryPreparation | null;
   reveal: ReturnType<typeof createWindowRevealController>;
   initialState?: Promise<RepositoryState>;
   progressGeneration: number;
@@ -151,6 +159,14 @@ let codexModels: ReadonlyArray<import('./codex-models.ts').CodexModel> | undefin
 let codexModelDiscovery: Promise<void> | undefined;
 const loadCopilotModels = createCopilotModelLoader();
 const codexModelDiscoveryAbort = new AbortController();
+const repositoryDownloadAbort = new AbortController();
+
+let managedRepositories: ReturnType<typeof createManagedRepositories> | undefined;
+const getManagedRepositories = () =>
+  (managedRepositories ??= createManagedRepositories({
+    root: join(app.getPath('userData'), 'repositories'),
+    signal: repositoryDownloadAbort.signal,
+  }));
 
 const skillInstallers: Map<string, ReturnType<typeof createSkillInstaller>> = new Map(
   listAgentSkills().map((skill) => [
@@ -189,12 +205,20 @@ const readRepositoryStateWithConfig = (repositoryPath: string, source?: ReviewSo
 const readInitialRepositoryStateWithConfig = (
   repositoryPath: string,
   launchOptions: CodophonLaunchOptions,
+  onPreparation?: (preparation: RepositoryPreparation | null) => void,
 ) =>
-  launchOptions.walkthrough && !launchOptions.walkthroughFile
-    ? readWalkthroughRepositoryState(repositoryPath, launchOptions.source, {
-        showWhitespace: config.settings.showWhitespace,
-      })
-    : readRepositoryStateWithConfig(repositoryPath, launchOptions.source);
+  readWithManagedRepository({
+    managed: getManagedRepositories(),
+    onPreparation,
+    read: (path) =>
+      launchOptions.walkthrough && !launchOptions.walkthroughFile
+        ? readWalkthroughRepositoryState(path, launchOptions.source, {
+            showWhitespace: config.settings.showWhitespace,
+          })
+        : readRepositoryStateWithConfig(path, launchOptions.source),
+    repositoryPath,
+    source: launchOptions.source,
+  });
 
 const resolveWindowAgent = (webContentsId: number) => {
   const override = getSession(webContentsId).launch.agentBackend;
@@ -228,6 +252,7 @@ const storeResolvedRepositoryState = (webContentsId: number, state: RepositorySt
   const session = sessions.get(webContentsId);
   if (!session) return;
   session.repositoryPath = state.root;
+  session.managed = getManagedRepositories().contains(state.root);
   session.launch = { ...session.launch, source: state.source };
   session.identity = getWindowIdentityForRepositoryState(state);
   session.window.setTitle(getRepositoryWindowTitle(state));
@@ -363,6 +388,10 @@ const rememberLastRepositoryPath = (repositoryPath: string) => {
   if (config.settings.lastRepositoryPath === repositoryPath) {
     return;
   }
+  // A plain launch should reopen a folder the user chose, not a copy Codophon downloaded.
+  if (getManagedRepositories().contains(repositoryPath)) {
+    return;
+  }
 
   config = {
     ...config,
@@ -438,6 +467,7 @@ const openRepositoryFolder = async (browserWindow: import('electron').BaseWindow
 
   if (!result.canceled && result.filePaths[0]) {
     focusOrCreateWindow(result.filePaths[0], { repositoryPathProvided: true, walkthrough: false });
+    const agent = resolveWindowAgent(webContentsId);
   }
 };
 
@@ -467,7 +497,6 @@ const getAgentModelCatalog = async (
   webContentsId: number,
   refresh: boolean,
 ): Promise<import('../core/config/types.ts').AgentModelCatalog> => {
-  const agent = resolveWindowAgent(webContentsId);
   let models = agent.models;
   let note;
   if (agent.id === 'codex') {
@@ -885,14 +914,23 @@ const createWindow = (
     window,
     identity,
     launch: launchOptions,
+    managed: false,
+    preparation: null,
     repositoryPath: identity?.repositoryRoot || repositoryPath,
     reveal: createWindowRevealController(window, useStartupOpacity),
     markdownWatchers: new Map(),
     progressGeneration: 0,
   };
   sessions.set(webContentsId, session);
+  const reportPreparation = (preparation: RepositoryPreparation | null) => {
+    session.preparation = preparation;
+    if (!window.isDestroyed()) {
+      window.webContents.send('codophon:repositoryPreparation', preparation);
+    }
+  };
   const initialRepositoryStatePromise =
-    preloadedRepositoryState || readInitialRepositoryStateWithConfig(repositoryPath, launchOptions);
+    preloadedRepositoryState ||
+    readInitialRepositoryStateWithConfig(repositoryPath, launchOptions, reportPreparation);
   const initialRepositoryState = initialRepositoryStatePromise.then((state) => {
     if (!window.isDestroyed()) {
       storeResolvedRepositoryState(webContentsId, state);
@@ -1024,7 +1062,9 @@ const focusOrCreateWindow = (
   preloadedRepositoryState?: Promise<RepositoryState>,
 ) => {
   const identity = getWindowIdentity(repositoryPath, launchOptions);
-  const matching = findMatchingSession(identity, sessions.values());
+  const matching =
+    findMatchingSession(identity, sessions.values()) ??
+    findManagedPullRequestSession(identity, launchOptions.source, sessions.values());
   if (matching) {
     if (launchOptions.walkthrough || launchOptions.walkthroughFile) {
       walkthroughLaunchController.clear(matching.window.webContents.id);
@@ -1183,6 +1223,7 @@ if (!lock) {
 
   app.on('will-quit', () => {
     codexModelDiscoveryAbort.abort();
+    repositoryDownloadAbort.abort();
     updater?.installOnQuit();
   });
 
@@ -1284,6 +1325,23 @@ handle('getRepositoryState', async (event, source) => {
   rememberLastRepositoryPath(state.root);
   void resetRepositoryWatcher(event.sender.id, state.root);
   return state;
+});
+
+handle('getRepositoryPreparation', (event) => getSession(event.sender.id).preparation);
+
+// A pull request from another repository opens in its own window, so this window keeps its repository.
+handle('openPullRequestElsewhere', (event, url) => {
+  const review = typeof url === 'string' ? parseReviewUrl(url) : null;
+  const session = getSession(event.sender.id);
+  if (!review || repositoryMatchesReview(session.repositoryPath, review)) {
+    return false;
+  }
+  focusOrCreateWindow(session.repositoryPath, {
+    repositoryPathProvided: true,
+    source: { provider: review.provider, type: 'pull-request', url: review.url },
+    walkthrough: false,
+  });
+  return true;
 });
 
 handle('resolvePullRequestUrl', (event, value) => {

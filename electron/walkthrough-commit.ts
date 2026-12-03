@@ -3,53 +3,11 @@
 // reviewer chose to include. Only those paths are committed — any other staged
 // changes are left untouched — so a reviewer can land part of a working tree.
 
-import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WalkthroughCommitRequest, WalkthroughCommitResult } from '../core/types.ts';
-import { git, validateRepositoryPath } from './git-state/common.ts';
-
-/** Remove ANSI escape sequences (colors, cursor movement, OSC) from text. */
-const stripAnsi = (text: string) =>
-  text.replaceAll(
-    // eslint-disable-next-line no-control-regex
-    /\u001B(?:\[[0-9;?]*[ -\/]*[@-~]|\][^\u0007\u001B]*(?:\u0007|\u001B\\)?|[@-Z\\^_])/g,
-    '',
-  );
-
-/**
- * Run `git commit`, forwarding its output (pre-commit hook output included) as
- * plain text as it arrives so the renderer can show hooks running live.
- */
-const gitStreaming = (
-  repoPath: string,
-  args: ReadonlyArray<string>,
-  onOutput: ((chunk: string) => void) | undefined,
-): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const child = spawn('git', ['-C', repoPath, ...args], {
-      cwd: repoPath,
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let combined = '';
-    const forward = (data: Buffer) => {
-      const chunk = stripAnsi(data.toString()).replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-      combined += chunk;
-      onOutput?.(chunk);
-    };
-    child.stdout.on('data', forward);
-    child.stderr.on('data', forward);
-    child.on('error', reject);
-    child.on('close', (exitCode) => {
-      if (exitCode === 0) {
-        resolve();
-      } else {
-        reject(new Error(combined.trim() || `git exited with status ${exitCode}`));
-      }
-    });
-  });
+import { git, gitStreaming, validateRepositoryPath } from './git-state/common.ts';
 
 /**
  * @param repoPath Absolute repository root.

@@ -232,13 +232,18 @@ const parseRemoteUrl = (value: string) => {
 };
 
 const readReviewRemotes = (repositoryPath: string) => {
-  const root = execFileSync('git', ['-C', repositoryPath, 'rev-parse', '--show-toplevel'], {
-    encoding: 'utf8',
-  }).trim();
-  const raw = execFileSync('git', ['-C', root, 'remote', '-v'], { encoding: 'utf8' });
+  // A folder that is not a repository is an expected answer, so Git's complaint stays quiet.
+  const quiet = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] } as const;
+  const root = execFileSync(
+    'git',
+    ['-C', repositoryPath, 'rev-parse', '--show-toplevel'],
+    quiet,
+  ).trim();
+  const raw = execFileSync('git', ['-C', root, 'remote', '-v'], quiet);
   const remotes = [];
   for (const line of raw.split('\n')) {
-    const match = line.match(/^(\S+)\s+(\S+)\s+\((fetch|push)\)$/);
+    // A partial clone annotates its fetch remote with the filter, such as `[blob:none]`.
+    const match = line.match(/^(\S+)\s+(\S+)\s+\((fetch|push)\)(?:\s+\[[^\]]*\])?$/);
     const remote = match ? parseRemoteUrl(match[2]) : null;
     if (match && remote) {
       remotes.push({ direction: match[3], name: match[1], ...remote });
@@ -315,4 +320,33 @@ const resolveReviewUrl = (repositoryPath: string, number: number, provider?: Rev
   );
 };
 
-export { parseRemoteUrl, parseReviewUrl, readReviewRemotes, resolveReviewUrl };
+export type ParsedReview = NonNullable<ReturnType<typeof parseReviewUrl>>;
+
+/** The URL to clone the repository that holds a review. */
+const getReviewCloneUrl = (review: ParsedReview) =>
+  review.provider === 'github'
+    ? `https://github.com/${review.projectPath}.git`
+    : formatAzureDevOpsUrl(review.webHost, review.organization, review.project, review.repo);
+
+/** Whether a local repository has a remote for the review's repository. */
+const repositoryMatchesReview = (repositoryPath: string, review: ParsedReview) => {
+  try {
+    return readReviewRemotes(repositoryPath).some(
+      (remote) =>
+        remote.direction === 'fetch' &&
+        remote.provider === review.provider &&
+        remote.projectPath.toLowerCase() === review.projectPath.toLowerCase(),
+    );
+  } catch {
+    return false;
+  }
+};
+
+export {
+  getReviewCloneUrl,
+  parseRemoteUrl,
+  parseReviewUrl,
+  readReviewRemotes,
+  repositoryMatchesReview,
+  resolveReviewUrl,
+};

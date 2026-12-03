@@ -1,0 +1,41 @@
+.repository-preparation {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  font-style: normal;
+  gap: 10px;
+  max-width: min(520px, 84vw);
+  text-align: center;
+}
+
+.repository-preparation-title {
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The app's muted color is too faint for the one thing the reviewer is waiting on. */
+.repository-preparation-step,
+.repository-preparation-note {
+  color: var(--text);
+  line-height: 1.45;
+  margin: 0;
+  opacity: 0.72;
+}
+
+.repository-preparation-step {
+  font-size: var(--text-md);
+}
+
+.repository-preparation-note {
+  font-size: var(--text-sm);
+}
+
+.repository-preparation progress {
+  accent-color: var(--text);
+  height: 6px;
+  width: min(360px, 70vw);
+}
