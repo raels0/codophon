@@ -57,8 +57,9 @@ export default defineConfig({
   },
   run: {
     tasks: {
+      // `vp check` does not lint or type-check `electron/` or `bin/`, so `tsc` covers them too.
       'test:all': {
-        command: 'vp check && vp test',
+        command: 'vp check && vp exec tsc --noEmit && vp test',
       },
     },
   },

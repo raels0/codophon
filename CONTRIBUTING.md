@@ -75,9 +75,13 @@ Before opening a pull request, run:
 
 ```bash
 vp check --fix
+vp exec tsc --noEmit
 vp test
 vp run build
 ```
+
+`vp check` does not lint or type-check `electron/` or `bin/`, so `tsc` is what catches
+undefined names and type errors in the main process. CI runs it too.
 
 `vp run build` builds the desktop renderer. This fork has no hosted service.
 
