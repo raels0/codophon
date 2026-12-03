@@ -76,10 +76,12 @@ const createManagedRepositories = ({
   signal?: AbortSignal;
 }) => {
   type Listener = (preparation: RepositoryPreparation) => void;
-  const downloads = new Map<
-    string,
-    { latest?: RepositoryPreparation; listeners: Set<Listener>; promise: Promise<string> }
-  >();
+  type Download = {
+    latest?: RepositoryPreparation;
+    listeners: Set<Listener>;
+    promise: Promise<string>;
+  };
+  const downloads = new Map<string, Download>();
 
   const locate = (review: ParsedReview) =>
     join(root, review.provider, ...review.projectPath.split('/').map(safeSegment));
@@ -158,7 +160,7 @@ const createManagedRepositories = ({
     if (existsSync(join(target, '.git'))) return Promise.resolve(target);
     let current = downloads.get(target);
     if (!current) {
-      const next: NonNullable<typeof current> = {
+      const next: Download = {
         listeners: new Set(),
         promise: Promise.resolve(''),
       };

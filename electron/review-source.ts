@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
 
 export type ReviewProvider = 'github' | 'azure-devops';
 
@@ -233,7 +233,10 @@ const parseRemoteUrl = (value: string) => {
 
 const readReviewRemotes = (repositoryPath: string) => {
   // A folder that is not a repository is an expected answer, so Git's complaint stays quiet.
-  const quiet = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] } as const;
+  const quiet: ExecFileSyncOptionsWithStringEncoding = {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  };
   const root = execFileSync(
     'git',
     ['-C', repositoryPath, 'rev-parse', '--show-toplevel'],

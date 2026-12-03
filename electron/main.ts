@@ -467,7 +467,6 @@ const openRepositoryFolder = async (browserWindow: import('electron').BaseWindow
 
   if (!result.canceled && result.filePaths[0]) {
     focusOrCreateWindow(result.filePaths[0], { repositoryPathProvided: true, walkthrough: false });
-    const agent = resolveWindowAgent(webContentsId);
   }
 };
 
@@ -522,6 +521,10 @@ const getAgentModelCatalog = async (
   };
 };
 
+const preloadAgentModels = (agent: ReturnType<typeof getAgent>) => {
+  if (agent.id === 'codex' || agent.id === 'opencode') void getAgentModelCatalog(agent);
+};
+
 const buildReasoningEffortSubmenu = (): Array<import('electron').MenuItemConstructorOptions> => {
   const selected = config.settings.agents.codex.reasoningEffort;
   const model = codexModels?.find((item) => item.id === config.settings.agents.codex.model);
@@ -551,10 +554,6 @@ const getInstallSkillMenuItem = () =>
 
 /**
  * Native menus live in the main process, so this event lets the renderer own
-const preloadAgentModels = (agent: ReturnType<typeof getAgent>) => {
-  if (agent.id === 'codex' || agent.id === 'opencode') void getAgentModelCatalog(agent);
-};
-
  * the actual source dialog and reuse it with the command palette.
  */
 const requestOpenReviewSource = (
