@@ -85,12 +85,13 @@ test('reuses recent Copilot models, shares in-flight work, and bypasses the cach
   const pending = load();
   expect(load(true)).toBe(pending);
   expect(await pending).toEqual(first);
+  clock.mockReturnValue(59 * 60_000);
   expect(await load()).toEqual(first);
   expect(read).toHaveBeenCalledTimes(1);
   expect(await load(true)).toEqual(second);
   expect(await load()).toEqual(second);
   expect(read).toHaveBeenCalledTimes(2);
-  clock.mockReturnValue(6 * 60_000);
+  clock.mockReturnValue(119 * 60_000);
   await load();
   expect(read).toHaveBeenCalledTimes(3);
 });

@@ -76,9 +76,10 @@ for your account, then run `/model` to see what's available. This sign-in doesn'
 connect OpenCode. Codophon doesn't run Ask or Walkthrough directly through Copilot CLI.
 
 Back in Codophon, open **File > Choose Model…** and filter by name or ID. Under OpenCode, the
-GitHub Copilot choices are the models listed by **both** CLIs. Catalog sync doesn't send a
-prompt. If the list looks wrong, check `/model` in Copilot CLI and `opencode models github-copilot`
-in PowerShell, then click **Refresh**. Pick an explicit `github-copilot/...` model so you know
+GitHub Copilot choices are the models listed by **both** CLIs. Codophon loads the list in the
+background when it starts with OpenCode selected and reuses it for up to an hour. Catalog sync
+doesn't send a prompt. If you switch accounts or the list looks wrong, click **Refresh** to check
+both CLIs again. Pick an explicit `github-copilot/...` model so you know
 what you're starting with. If OpenCode rejects the model, Codophon can retry with OpenCode's
 configured default, so make sure that default is approved for the review too.
 

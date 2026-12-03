@@ -291,7 +291,7 @@ const selectAgentBackend = (backend: AgentBackend) => {
   }
 
   updateConfig({ settings: { ...config.settings, agentBackend } });
-  if (agentBackend === 'codex') void loadCodexModels();
+  preloadAgentModels(getActiveAgent());
 };
 
 const selectAgentModel = (agent: import('./agent.ts').Agent, model: string) => {
@@ -464,10 +464,9 @@ const loadCodexModels = () => {
 };
 
 const getAgentModelCatalog = async (
-  webContentsId: number,
-  refresh: boolean,
+  agent: ReturnType<typeof getAgent>,
+  refresh = false,
 ): Promise<import('../core/config/types.ts').AgentModelCatalog> => {
-  const agent = resolveWindowAgent(webContentsId);
   let models = agent.models;
   let note;
   if (agent.id === 'codex') {
@@ -522,6 +521,10 @@ const getInstallSkillMenuItem = () =>
 
 /**
  * Native menus live in the main process, so this event lets the renderer own
+const preloadAgentModels = (agent: ReturnType<typeof getAgent>) => {
+  if (agent.id === 'codex' || agent.id === 'opencode') void getAgentModelCatalog(agent);
+};
+
  * the actual source dialog and reuse it with the command palette.
  */
 const requestOpenReviewSource = (
@@ -1166,7 +1169,8 @@ if (!lock) {
     // Model discovery starts a login shell and an agent process. Keep it out
     // of the initial review's CPU and disk work.
     setTimeout(() => {
-      if (!quitting && getActiveAgent().id === 'codex') void loadCodexModels();
+      if (!quitting)
+        preloadAgentModels(getAgent(launchOptions.agentBackend ?? getActiveAgent().id));
     }, 1000).unref();
 
     watchConfig((nextConfig) => {
@@ -1177,7 +1181,7 @@ if (!lock) {
       nativeTheme.themeSource = config.settings.theme;
       sendConfigChanged();
       Menu.setApplicationMenu(buildApplicationMenu());
-      if (previousAgent !== 'codex' && getActiveAgent().id === 'codex') void loadCodexModels();
+      if (previousAgent !== config.settings.agentBackend) preloadAgentModels(getActiveAgent());
     });
   });
 
@@ -1494,7 +1498,7 @@ handle('getGitIdentity', async (event) => {
 
 handle('getConfig', () => config);
 handle('getAgentModelCatalog', (event, refresh) =>
-  getAgentModelCatalog(event.sender.id, refresh === true),
+  getAgentModelCatalog(resolveWindowAgent(event.sender.id), refresh === true),
 );
 handle('selectAgentModel', (event, agentId, model) => {
   const agent = resolveWindowAgent(event.sender.id);

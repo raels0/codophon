@@ -11,7 +11,7 @@ import { getOpenCodeCommand } from './opencode.ts';
 const execFileAsync = promisify(execFile);
 const TIMEOUT_MS = 12_000;
 const PROVIDER = 'github-copilot';
-const MODEL_CATALOG_TTL_MS = 5 * 60_000;
+const MODEL_CATALOG_TTL_MS = 60 * 60_000;
 
 const readCopilotCatalog = (
   command: string,
