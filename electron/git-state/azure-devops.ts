@@ -128,7 +128,7 @@ const createSource = (
     }
     return { ...normalizeAuthor(reviewer), approved: (reviewer.vote || 0) > 0, id: reviewer.id };
   }),
-  reviewStatus: {},
+  reviewStatus: { requestChanges: { label: 'Waiting for Author' } },
   title: metadata.title,
   type: 'pull-request',
   url: pr.url,
@@ -377,7 +377,9 @@ const submitAzureDevOpsReview = async (
   launchPath: string,
   request: SubmitPullRequestReviewRequest,
 ) => {
-  const votes = { APPROVE: 10, COMMENT: 0, REQUEST_CHANGES: -10 };
+  // Azure DevOps votes: 10 approved, 5 approved with suggestions, 0 none, -5 waiting for author,
+  // -10 rejected. "Request changes" is Waiting for author, not Reject.
+  const votes = { APPROVE: 10, COMMENT: 0, REQUEST_CHANGES: -5 };
   if (!(request.event in votes)) {
     throw new Error(`Azure DevOps reviews do not support ${request.event}.`);
   }

@@ -85,6 +85,10 @@ if (method === 'POST' && /\\/threads\\?/.test(uri)) {
   process.exit(0);
 }
 if (uri.includes('/connectionData')) {
+  if (!uri.includes('api-version=7.1-preview.1')) {
+    process.stderr.write('The requested version "7.1" of the resource is under preview.');
+    process.exit(1);
+  }
   process.stdout.write(JSON.stringify({ authenticatedUser: { id: 'user-1' } }));
   process.exit(0);
 }
@@ -223,6 +227,7 @@ describe('Azure DevOps pull requests', { concurrent: false }, () => {
         if (state.source.type !== 'pull-request') {
           throw new Error('Expected a pull request snapshot.');
         }
+        expect(state.source.reviewStatus?.requestChanges?.label).toBe('Waiting for Author');
         expect(state.files.map(({ path }) => path)).toEqual(['tests/check.txt', 'new file.txt']);
         for (const file of state.files) {
           expect(file.sections[0].patch).toContain(`diff --git a/${file.path} b/${file.path}`);
@@ -563,6 +568,25 @@ describe('Azure DevOps pull requests', { concurrent: false }, () => {
       expect(JSON.parse(call.body)).toEqual({ commentType: 1, content: body, parentCommentId: 1 });
       expect(call.args).toContain('--output');
       expect(call.args[call.args.indexOf('--body') + 1]).toMatch(/^@/);
+    });
+  });
+
+  test('maps request changes to Waiting for author and approve to Approved', async () => {
+    await withFakeAzureDevOps(async (repo, readCalls) => {
+      const source: Extract<ReviewSource, { type: 'pull-request' }> = {
+        provider: 'azure-devops',
+        type: 'pull-request',
+        url: 'https://dev.azure.com/contoso/Fabrikam/_git/Storefront/pullrequest/492',
+      };
+      await submitAzureDevOpsReview(repo, { comments: [], event: 'REQUEST_CHANGES', source });
+      await submitAzureDevOpsReview(repo, { comments: [], event: 'APPROVE', source });
+      const votes = (await readCalls())
+        .filter(({ args }) => args[args.indexOf('--method') + 1] === 'PUT')
+        .map(({ body }) => JSON.parse(body));
+      expect(votes).toEqual([
+        { id: 'user-1', vote: -5 },
+        { id: 'user-1', vote: 10 },
+      ]);
     });
   });
 

@@ -452,6 +452,7 @@ function PullRequestReviewAction({
   icon,
   label,
   onSubmitReview,
+  requestChangesName,
   title,
 }: {
   disabled: boolean;
@@ -460,6 +461,8 @@ function PullRequestReviewAction({
   icon: ReactNode;
   label: string;
   onSubmitReview: (event: PullRequestReviewEvent, body?: string) => Promise<void> | void;
+  /** Provider-specific name for the request changes action. */
+  requestChangesName?: string;
   title: string;
 }) {
   const [body, setBody] = useState('');
@@ -472,16 +475,17 @@ function PullRequestReviewAction({
   const isApprove = event === 'APPROVE';
   const isComment = event === 'COMMENT';
   const variant = isApprove ? 'approve' : isComment ? 'comment' : 'request-changes';
+  const changesName = requestChangesName ?? 'Request changes';
   const actionLabel = isApprove
     ? 'Approve review'
     : isComment
       ? 'Submit review comments'
-      : 'Request changes';
+      : changesName;
   const commentLabel = isApprove
     ? 'Add approval comment'
     : isComment
       ? 'Add review comment'
-      : 'Add request changes comment';
+      : `Add ${changesName.toLowerCase()} comment`;
   const placeholder = isApprove
     ? 'Add an approval comment…'
     : isComment
@@ -662,6 +666,7 @@ export function PullRequestReviewButtons({
   const requestChangesBlocked = isPullRequestReviewActionDisabled(reviewStatus, 'REQUEST_CHANGES');
   const commentVisible = showCommentReview && !commentBlocked;
   const hasReviewActions = commentVisible || !approveBlocked || !requestChangesBlocked;
+  const requestChangesName = reviewStatus?.requestChanges?.label;
   if (!hasReviewActions && !children) {
     return null;
   }
@@ -714,12 +719,13 @@ export function PullRequestReviewButtons({
               weight="bold"
             />
           }
-          label="Request Changes"
+          label={requestChangesName ?? 'Request Changes'}
           onSubmitReview={onSubmitReview}
+          requestChangesName={requestChangesName}
           title={getPullRequestReviewActionTitle(
             reviewStatus,
             'REQUEST_CHANGES',
-            'Request changes',
+            requestChangesName ?? 'Request changes',
           )}
         />
       ) : null}

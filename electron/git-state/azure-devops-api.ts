@@ -171,8 +171,9 @@ const createAzureDevOpsClient = (repoRoot: string, pullRequest: AzurePullRequest
   };
 
   const authenticatedUserId = async () => {
+    // connectionData has no stable version; 7.1 is rejected as "under preview".
     const connection: { authenticatedUser: AzureIdentity } = await request(
-      `${pullRequest.organizationUrl}/_apis/connectionData?api-version=${API_VERSION}`,
+      `${pullRequest.organizationUrl}/_apis/connectionData?api-version=${API_VERSION}-preview.1`,
     );
     const id = connection?.authenticatedUser?.id;
     if (typeof id !== 'string' || !id) {

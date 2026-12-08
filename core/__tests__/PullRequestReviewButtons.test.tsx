@@ -157,6 +157,26 @@ test('comment review remains available when decision reviews are provider-blocke
   expect(view.container.querySelector('[aria-label="Request changes"]')).toBeNull();
 });
 
+test('Azure DevOps names request changes as Waiting for Author', async () => {
+  const onSubmitReview = vi.fn(async () => {});
+  await using view = await renderReact(
+    <PullRequestReviewButtons
+      disabled={false}
+      hasPendingComments={false}
+      onSubmitReview={onSubmitReview}
+      reviewStatus={{ requestChanges: { label: 'Waiting for Author' } }}
+    />,
+  );
+
+  expect(view.container.querySelector('[aria-label="Request changes"]')).toBeNull();
+  const waiting = view.container.querySelector<HTMLButtonElement>(
+    '[aria-label="Waiting for Author"]',
+  );
+  expect(waiting?.textContent).toBe('Waiting for Author');
+  await act(async () => waiting?.click());
+  expect(onSubmitReview).toHaveBeenCalledWith('REQUEST_CHANGES');
+});
+
 test('non-GitHub reviews keep the existing review actions', async () => {
   await using view = await renderReact(
     <PullRequestReviewButtons disabled={false} hasPendingComments onSubmitReview={vi.fn()} />,

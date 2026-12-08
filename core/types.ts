@@ -57,6 +57,8 @@ export type PullRequestReviewer = ReviewAuthor & {
 
 export type PullRequestReviewActionStatus = {
   disabled?: boolean;
+  /** Provider-specific name for the action, such as Azure DevOps "Waiting for Author". */
+  label?: string;
   reason?: string;
 };
 
