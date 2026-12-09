@@ -209,6 +209,11 @@ test('keeps the renderer JSON schema in sync with the live narrative schema', ()
   expect(narrativeSchemaJson).toEqual(narrativeWalkthroughSchema);
 });
 
+test('asks for each chapter title before its stops so a long stop list cannot crowd it out', () => {
+  const keys = Object.keys(narrativeWalkthroughSchema.properties.chapters.items.properties);
+  expect(keys.indexOf('title')).toBeLessThan(keys.indexOf('stops'));
+});
+
 test('generates an overview with snapshot evidence and resolves only real hunk links', async () => {
   const state = repositoryState({
     branch: 'main',
@@ -516,6 +521,77 @@ test.each([
     expect(prompt).toContain(chapters);
   },
 );
+
+test('sizes the review path by changed lines when new files are one long hunk each', () => {
+  const prompt = buildNarrativeWalkthroughPrompt(
+    repositoryState({
+      branch: 'main',
+      files: Array.from({ length: 6 }, (_, index) => ({
+        path: `src/contract-${index}.ts`,
+        sections: [
+          { id: `src/contract-${index}.ts:staged`, kind: 'staged', patch: addedPatch(400) },
+        ],
+        status: 'added',
+      })),
+      generatedAt: 1,
+      root: '/repo',
+      source: { type: 'working-tree' },
+    }),
+  );
+
+  expect(prompt).toContain('digest has 6 files and 6 reviewable hunks');
+  expect(prompt).toContain('Use at most 5 main-path stops');
+  expect(prompt).toContain('Use at most 3 story chapters');
+});
+
+test('outlines declarations that a long hunk excerpt omits', () => {
+  const body = (count: number, name: string) =>
+    Array.from({ length: count }, (_, i) => `+    var ${name}${i} = ${i};`);
+  const prompt = buildNarrativeWalkthroughPrompt(
+    repositoryState({
+      branch: 'main',
+      files: [
+        {
+          path: 'src/Records.cs',
+          sections: [
+            {
+              id: 'src/Records.cs:staged',
+              kind: 'staged',
+              patch: [
+                '@@ -0,0 +1,600 @@',
+                '+public sealed record FirstRecord(string Id);',
+                ...body(250, 'first'),
+                '+public sealed record TurnRecord(JsonElement Payload);',
+                '+    public enum StopReason { Done, Timeout }',
+                ...body(250, 'second'),
+                '+public sealed record LastRecord(string Id);',
+                '',
+              ].join('\n'),
+            },
+          ],
+          status: 'added',
+        },
+      ],
+      generatedAt: 1,
+      root: '/repo',
+      source: { type: 'working-tree' },
+    }),
+  );
+  const digest = JSON.parse(prompt.split('Repository change digest:\n')[1] ?? '{}') as {
+    files: ReadonlyArray<{
+      sections: ReadonlyArray<{ hunks: ReadonlyArray<{ patch: string }> }>;
+    }>;
+  };
+  const patch = digest.files[0]?.sections[0]?.hunks[0]?.patch ?? '';
+
+  expect(patch).toContain('declarations among them:]');
+  expect(patch).toContain('+public sealed record TurnRecord(JsonElement Payload);');
+  expect(patch).toContain('+    public enum StopReason { Done, Timeout }');
+  expect(patch).not.toContain('first240');
+  expect(patch).not.toContain('second10 ');
+  expect(patch).toContain('+public sealed record LastRecord(string Id);');
+  expect(patch.length).toBeLessThanOrEqual(8_000);
+});
 
 test('uses GPT-5.5 for large walkthroughs only with automatic effort on the default model', () => {
   const createState = (hunkCount: number) =>

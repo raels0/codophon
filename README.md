@@ -351,6 +351,13 @@ what changes from before to after, an optional diagram of the changed flow, and 
 short explanations of how the change works. Use **View implementation** to jump to the cited diff hunk.
 Codophon distinguishes inferred goals from stated intent and flags incomplete patch evidence.
 
+When a pull request defines new interfaces, such as shared types, data shapes, or settings that other
+code depends on, the walkthrough puts them first and together, then follows the code that implements
+or calls them, and leaves wiring and tests for last. Each chapter and stop says how it builds on the
+one before it. Bug fixes and refactors follow the behavior instead. Codophon sees a bounded excerpt of
+each file, so for a long file it keeps an outline of the declarations in the omitted part, and the
+number of stops grows with the changed lines, not only the hunk count.
+
 Codophon uses a local agent CLI for walkthroughs and inline review assistance. On the first launch
 without an existing config file, it selects the first installed CLI in this order: Codex, Claude
 Code, then OpenCode. This checks executable presence only and persists the selection. If none

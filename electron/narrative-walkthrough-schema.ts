@@ -104,9 +104,10 @@ const narrativeWalkthroughSchema = {
       items: {
         additionalProperties: false,
         properties: {
-          blurb: { type: 'string' },
-          icon: { enum: [...ICONS], type: 'string' },
           id: { type: 'string' },
+          title: { maxLength: 16, type: 'string' },
+          icon: { enum: [...ICONS], type: 'string' },
+          blurb: { type: 'string' },
           stops: {
             items: {
               additionalProperties: false,
@@ -121,7 +122,6 @@ const narrativeWalkthroughSchema = {
             maxItems: MAX_WALKTHROUGH_STOPS,
             type: 'array',
           },
-          title: { maxLength: 16, type: 'string' },
         },
         required: ['id', 'title', 'icon', 'blurb', 'stops'],
         type: 'object',

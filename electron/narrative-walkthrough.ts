@@ -68,6 +68,10 @@ const MAX_LARGE_TOTAL_PATCH_CHARS = 110_000;
 const MAX_SMALL_SECTION_PATCH_CHARS = 8_000;
 const MAX_SECTION_PATCH_CHARS = 2_500;
 const MAX_LARGE_SECTION_PATCH_CHARS = 3_500;
+const CHANGED_LINES_PER_REVIEW_UNIT = 120;
+const MIN_OUTLINE_PATCH_CHARS = 6_000;
+const MAX_OUTLINE_CHARS = 1_800;
+const MAX_OUTLINE_LINE_CHARS = 140;
 const BASE_WALKTHROUGH_TIMEOUT_MS = 90_000;
 const MAX_WALKTHROUGH_TIMEOUT_MS = 300_000;
 const INCLUDED_WALKTHROUGH_FILES = 8;
@@ -665,18 +669,61 @@ const normalizeNarrativeWalkthrough = (
   return result;
 };
 
+// Added lines that declare a type, a function, or a public or exported member. These carry the
+// contract of a long file, so they survive when the body of a hunk is cut.
+const DECLARATION_LINE =
+  /^\+ {0,8}(?:@dataclass\b|(?:(?:export|default|public|internal|protected|abstract|sealed|static|partial|readonly|async|pub)\s+)+\S|(?:class|interface|enum|record|struct|trait|type|def|func|fn)\s)/;
+const OUTLINE_GAP_OVERHEAD = 64;
+
+const buildPatchOutline = (omitted: string, budget: number) => {
+  const outline: Array<string> = [];
+  let used = 0;
+  for (const line of omitted.split('\n')) {
+    if (!DECLARATION_LINE.test(line)) {
+      continue;
+    }
+    const clipped = truncate(line, MAX_OUTLINE_LINE_CHARS);
+    if (used + clipped.length + 1 > budget) {
+      break;
+    }
+    outline.push(clipped);
+    used += clipped.length + 1;
+  }
+  return outline;
+};
+
 const buildPatchExcerpt = (patch: string, maxLength: number) => {
   if (patch.length <= maxLength) {
     return patch;
   }
   const gap = '\n…\n';
-  const half = Math.floor((maxLength - gap.length) / 2);
-  const headEnd = patch.lastIndexOf('\n', half);
-  const tailStart = patch.indexOf('\n', patch.length - half);
-  if (headEnd > 0 && tailStart !== -1 && tailStart < patch.trimEnd().length) {
-    return `${patch.slice(0, headEnd)}${gap}${patch.slice(tailStart + 1)}`;
+  const cut = (reserved: number) => {
+    const half = Math.floor((maxLength - gap.length - reserved) / 2);
+    const headEnd = patch.lastIndexOf('\n', half);
+    const tailStart = patch.indexOf('\n', patch.length - half);
+    return headEnd > 0 && tailStart !== -1 && tailStart < patch.trimEnd().length
+      ? {
+          head: patch.slice(0, headEnd),
+          omitted: patch.slice(headEnd + 1, tailStart),
+          tail: patch.slice(tailStart + 1),
+        }
+      : null;
+  };
+  const outlineBudget =
+    maxLength >= MIN_OUTLINE_PATCH_CHARS
+      ? Math.min(MAX_OUTLINE_CHARS, Math.floor(maxLength / 4))
+      : 0;
+  const withOutline = outlineBudget ? cut(outlineBudget + OUTLINE_GAP_OVERHEAD) : null;
+  const outline = withOutline ? buildPatchOutline(withOutline.omitted, outlineBudget) : [];
+  if (withOutline && outline.length > 0) {
+    return `${withOutline.head}\n… [lines omitted; declarations among them:]\n${outline.join('\n')}\n…\n${withOutline.tail}`;
   }
-  return maxLength <= 1 ? patch.slice(0, maxLength) : `${patch.slice(0, maxLength - 1)}…`;
+  const plain = cut(0);
+  return plain
+    ? `${plain.head}${gap}${plain.tail}`
+    : maxLength <= 1
+      ? patch.slice(0, maxLength)
+      : `${patch.slice(0, maxLength - 1)}…`;
 };
 
 const formatPromptLineRange = (start: number, end: number) =>
@@ -904,18 +951,22 @@ ${getAgentPrompt('walkthroughRevision', prompts)}
 `;
 };
 
-const getWalkthroughSize = (state: RepositoryState) => ({
-  fileCount: state.files.length,
-  hunkCount: state.files.reduce(
+const getWalkthroughSize = (state: RepositoryState) => {
+  let changedLines = 0;
+  const hunkCount = state.files.reduce(
     (total, file) =>
       total +
-      (file.sections || []).reduce(
-        (sectionTotal, section) => sectionTotal + getSectionWalkthroughHunks(file, section).length,
-        0,
-      ),
+      (file.sections || []).reduce((sectionTotal, section) => {
+        const hunks = getSectionWalkthroughHunks(file, section);
+        if (!isGeneratedWalkthroughFile(file)) {
+          changedLines += hunks.reduce((lines, hunk) => lines + hunk.added + hunk.deleted, 0);
+        }
+        return sectionTotal + hunks.length;
+      }, 0),
     0,
-  ),
-});
+  );
+  return { changedLines, fileCount: state.files.length, hunkCount };
+};
 
 /**
  * Use the compatibility model for large default-Codex walkthroughs. Explicit
@@ -954,14 +1005,16 @@ const getNarrativeWalkthroughTimeoutMs = (
 };
 
 const buildWalkthroughSizingGuidance = (state: RepositoryState) => {
-  const { fileCount, hunkCount } = getWalkthroughSize(state);
-  const focusedSmallChange = hunkCount <= 12 || (fileCount <= 4 && hunkCount <= 16);
+  const { changedLines, fileCount, hunkCount } = getWalkthroughSize(state);
+  // A new file is one hunk however long it is, so size the path by changed lines too.
+  const reviewUnits = Math.max(hunkCount, Math.ceil(changedLines / CHANGED_LINES_PER_REVIEW_UNIT));
+  const focusedSmallChange = reviewUnits <= 12 || (fileCount <= 4 && reviewUnits <= 16);
   const stopInstruction =
-    hunkCount <= 4
+    reviewUnits <= 4
       ? 'Use at most 2 main-path stops'
       : focusedSmallChange
         ? 'Use at most 3 main-path stops'
-        : fileCount <= 8 && hunkCount <= 32
+        : fileCount <= 8 && reviewUnits <= 32
           ? 'Use at most 5 main-path stops'
           : fileCount <= 16
             ? 'Aim for 5-9 main-path stops'
@@ -971,13 +1024,13 @@ const buildWalkthroughSizingGuidance = (state: RepositoryState) => {
       ? 'Use 1 story chapter'
       : focusedSmallChange
         ? 'Use at most 2 story chapters'
-        : fileCount <= 8 && hunkCount <= 32
+        : fileCount <= 8 && reviewUnits <= 32
           ? 'Use at most 3 story chapters'
           : `Use 2-${MAX_WALKTHROUGH_CHAPTERS} story chapters`;
   return `Coverage contract:
 - The digest has ${fileCount} files and ${hunkCount} reviewable hunks. Put the highest-leverage review path in chapters[]; Codophon preserves everything else as support.
 - Digest hunk ids are compact request-local aliases like h1 and h2. Return those aliases exactly; Codophon maps them back to stable live-diff ids.
-- Use each hunk's own bounded patch excerpt to associate its alias with its exact change. An empty excerpt or an ellipsis means code was omitted.
+- Use each hunk's own bounded patch excerpt to associate its alias with its exact change. An empty excerpt or an ellipsis means code was omitted. A bracketed list under an ellipsis outlines declarations in the omitted code; it shows that the code exists, not what it does.
 - Define chapters[] in display order. Inside each chapter, define stops[] in display order.
 - Use stable item ids like s1, s2, ... for main stops. Do not invent hunk ids.
 - Default to one review idea per stop. Include multiple hunkIds when the hunks implement the same idea, especially in small diffs.
@@ -1021,11 +1074,11 @@ ${buildWalkthroughSizingGuidance(state)}
 Walkthrough summary:
 ${getAgentPrompt('walkthroughSummary', prompts)}
 
-Design overview contract (for pull requests with a substantive behavior or design change):
+Design overview contract (for pull requests with a substantive behavior, design, or interface change):
 - Use goalSource "stated" only if the PR title or description states the goal; otherwise use "inferred". Use before for old behavior, after for new behavior, and unchanged for important retained behavior.
 - Include at most one diagram with a short title and raw Mermaid (no Markdown fence) with at most 7 meaningful nodes or participants. Do not depict unverified behavior as fact.
 - Give up to ${MAX_DESIGN_IMPLEMENTATION_ITEMS} implementation entries, each with a short title, a description of the mechanism, and a hunkId from the current digest showing where it is implemented. Do not add review findings, alternatives, or questions to the overview.
-- Use plain text for all fields except the Mermaid source. Return null for designOverview outside a pull request, or if there is no substantive design change or not enough visible evidence.
+- Use plain text for all fields except the Mermaid source. Return null for designOverview outside a pull request, or if there is no substantive behavior, design, or interface change or not enough visible evidence.
 ${partialEvidence ? '- Some patch text was omitted. Be explicit about uncertainty and do not assume what happens in missing code.\n' : ''}
 Design overview writing guidance:
 ${getAgentPrompt('walkthroughDesign', prompts)}
