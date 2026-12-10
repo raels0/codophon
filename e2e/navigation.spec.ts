@@ -106,7 +106,7 @@ test('a missing agent CLI shows how to recover instead of a walkthrough', async 
   }
 });
 
-test('opening a pre-authored walkthrough file shows its chapters', async ({
+test('opening a pre-authored walkthrough file shows its overview and chapters', async ({
   home,
   repo,
   workspace,
@@ -133,6 +133,14 @@ test('opening a pre-authored walkthrough file shows its chapters', async ({
           title: 'Authored chapter',
         },
       ],
+      designOverview: {
+        after: 'Callers can subtract.',
+        background: 'Subtraction sits next to addition in the math helpers.',
+        before: 'Only addition existed.',
+        goal: 'Support subtraction.',
+        goalSource: 'inferred',
+        implementation: [],
+      },
       focus: 'math',
       kind: 'narrative',
       title: 'Authored walkthrough',
@@ -144,6 +152,10 @@ test('opening a pre-authored walkthrough file shows its chapters', async ({
   try {
     await expect(app.page.getByText('Authored chapter').first()).toBeVisible({ timeout: 20_000 });
     await expect(app.page.getByText('Sub mirrors add.').first()).toBeVisible();
+    await expect(app.page.getByText('Background', { exact: true })).toBeVisible();
+    await expect(
+      app.page.getByText('Subtraction sits next to addition in the math helpers.'),
+    ).toBeVisible();
   } finally {
     await app.close();
   }

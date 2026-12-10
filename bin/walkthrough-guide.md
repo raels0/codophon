@@ -23,7 +23,10 @@ choose.
   a short walkthrough title, and a one- or two-sentence string describing the review focus.
   Keep walkthroughs self-contained: omit external citations, URLs, images, and clickable diagram
   links. Point reviewers to local diff hunk IDs instead.
-- **`designOverview?`** — for a substantive PR, write a short `goal` with `goalSource`
+- **`designOverview?`** — for a substantive PR, start with a short `background`: one to three
+  sentences introducing the components or concepts the change revolves around (what each is and
+  what it is used for, drawn only from the description, code comments, and diff). Then write a short
+  `goal` with `goalSource`
   (`"stated"` if supplied by the author, otherwise `"inferred"`), and explain `before`
   and `after`. Optionally note what stayed `unchanged`. Add one
   `diagram` only if it clarifies a changed path: provide a `title` and raw Mermaid in

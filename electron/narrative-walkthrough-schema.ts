@@ -53,6 +53,7 @@ const designOverview = {
   additionalProperties: false,
   properties: {
     after: { type: 'string' },
+    background: { type: 'string' },
     before: { type: 'string' },
     diagram: {
       additionalProperties: false,

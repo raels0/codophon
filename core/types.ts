@@ -442,6 +442,8 @@ export type WalkthroughCommit = {
 
 export type WalkthroughDesignOverview = {
   after: string;
+  /** Plain-language introduction to the components or concepts the change revolves around. */
+  background?: string;
   before: string;
   diagram?: { mermaid: string; title: string };
   goal: string;
