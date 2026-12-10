@@ -20,6 +20,12 @@ export function DesignOverview({
     <section aria-label="Design overview" className="wt-design-overview">
       <h2 className="wt-stage-title">Design overview</h2>
       <dl className="wt-design-behavior">
+        {overview.background ? (
+          <>
+            <dt>Background</dt>
+            <dd>{overview.background}</dd>
+          </>
+        ) : null}
         <dt>{overview.goalSource === 'stated' ? 'Stated goal' : 'Inferred goal'}</dt>
         <dd>{overview.goal}</dd>
         <dt>Before</dt>

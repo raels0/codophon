@@ -123,7 +123,10 @@ const normalizeStringArray = (value: unknown) => {
   return strings;
 };
 
-const cleanDesignText = (value: unknown) => truncate(oneLine(value), 360);
+const MAX_DESIGN_TEXT_CHARS = 360;
+const MAX_DESIGN_BACKGROUND_CHARS = 600;
+const cleanDesignText = (value: unknown, maxLength: number = MAX_DESIGN_TEXT_CHARS) =>
+  truncate(oneLine(value), maxLength);
 
 const normalizeDesignOverview = (
   input: any,
@@ -157,8 +160,10 @@ const normalizeDesignOverview = (
   const mermaid = typeof input.diagram?.mermaid === 'string' ? input.diagram.mermaid.trim() : '';
   const diagramTitle = cleanDesignText(input.diagram?.title);
   const unchanged = cleanDesignText(input.unchanged);
+  const background = cleanDesignText(input.background, MAX_DESIGN_BACKGROUND_CHARS);
   return {
     after,
+    ...(background ? { background } : {}),
     before,
     ...(/^(?:flowchart|sequenceDiagram|stateDiagram-v2)\b/.test(mermaid) &&
     mermaid.length <= MAX_PROSE_CHARS &&
@@ -1075,6 +1080,7 @@ Walkthrough summary:
 ${getAgentPrompt('walkthroughSummary', prompts)}
 
 Design overview contract (for pull requests with a substantive behavior, design, or interface change):
+- Give background as one to three short sentences that introduce the components or concepts the change revolves around, so a reader new to the subsystem can follow the rest: start with the component whose behavior changes and the key nouns it works with, and say what each is and what it is used for. Use only the description, the code comments, and the visible code, and state only what they support; if they don't show what something is, say what role the code gives it. Use null only when every name involved would be clear to a developer from another team.
 - Use goalSource "stated" only if the PR title or description states the goal; otherwise use "inferred". Use before for old behavior, after for new behavior, and unchanged for important retained behavior.
 - Include at most one diagram with a short title and raw Mermaid (no Markdown fence) with at most 7 meaningful nodes or participants. Do not depict unverified behavior as fact.
 - Give up to ${MAX_DESIGN_IMPLEMENTATION_ITEMS} implementation entries, each with a short title, a description of the mechanism, and a hunkId from the current digest showing where it is implemented. Do not add review findings, alternatives, or questions to the overview.

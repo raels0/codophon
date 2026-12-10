@@ -346,10 +346,13 @@ combine `Mod`, `Ctrl`, `Alt`, `Shift`, or `Meta` with a key, for example `Mod+k`
 
 ## Walkthroughs
 
-For substantive pull requests, Walkthrough can start with a **Design overview**: the PR’s goal,
+For substantive pull requests, Walkthrough can start with a **Design overview**: a short background
+on the components and concepts the change revolves around, the PR’s goal,
 what changes from before to after, an optional diagram of the changed flow, and up to three
 short explanations of how the change works. Use **View implementation** to jump to the cited diff hunk.
-Codophon distinguishes inferred goals from stated intent and flags incomplete patch evidence.
+Codophon distinguishes inferred goals from stated intent and flags incomplete patch evidence. The
+background uses only the description, code comments, and the diff, because the agent can't browse
+the rest of the repository.
 
 When a pull request defines new interfaces, such as shared types, data shapes, or settings that other
 code depends on, the walkthrough puts them first and together, then follows the code that implements

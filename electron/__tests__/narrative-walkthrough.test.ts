@@ -338,6 +338,32 @@ test('keeps old overview summaries without attributing unstated goals or display
   expect(result.designOverview).not.toHaveProperty('diagram');
 });
 
+test('keeps an overview background, drops an empty one, and bounds its length', () => {
+  const normalize = (background: unknown) =>
+    normalizeNarrativeWalkthrough(
+      {
+        ...baseInput(),
+        designOverview: {
+          after: 'The next visible file is selected.',
+          background,
+          before: 'Navigation could skip visible files.',
+          goal: 'Keep keyboard traversal predictable.',
+          goalSource: 'inferred',
+          implementation: [],
+        },
+      },
+      files,
+      { source: { type: 'pull-request', url: 'https://github.com/example/repo/pull/1' } },
+    ).designOverview;
+
+  expect(normalize('  A seal   records\n which events were captured.  ')?.background).toBe(
+    'A seal records which events were captured.',
+  );
+  expect(normalize('   ')).not.toHaveProperty('background');
+  expect(normalize(undefined)).not.toHaveProperty('background');
+  expect(normalize('x'.repeat(2_000))?.background?.length).toBeLessThan(700);
+});
+
 test('scales walkthrough timeouts passed to the agent', async () => {
   const createState = (count: number) =>
     repositoryState({
