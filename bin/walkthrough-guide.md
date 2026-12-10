@@ -85,8 +85,10 @@ choose.
   one stop.
 - Never split a generated-like file across stops or support items. Use its single synthetic hunk id.
 - Write each stop for a developer who knows the product but not this subsystem. Use a plain-language
-  title. Open the `prose` with the feature and the behavior to check, not a list of classes. Explain
-  an unavoidable project term by saying what it does the first time you use it.
+  title. Open the `prose` with the feature and the behavior to check, not a list of classes. If a stop
+  relies on a project-specific component or concept that the overview and earlier stops haven't
+  explained, say in a sentence what it is and what it is used for, from the description and the code
+  only.
 - Give concrete inputs and expected results before pointing to code. If separate settings can be
   enabled independently, explain what each controls and what happens when only one is enabled.
   Say which implementation runs, what it receives, or what isn't created when that matters.
