@@ -585,6 +585,64 @@ const assertWalkthroughHunkIdsResolve = (input: any, files: ReadonlyArray<Change
   }
 };
 
+const NO_USABLE_STOPS_MESSAGE = 'Narrative walkthrough has no chapters with resolvable stops.';
+const UNUSABLE_WALKTHROUGH_ERROR_NAME = 'UnusableWalkthroughError';
+const MAX_GENERATION_ATTEMPTS = 2;
+const MIN_RETRY_BUDGET_MS = 30_000;
+const MAX_REPORTED_UNKNOWN_HUNK_IDS = 5;
+
+/** The agent answered, but none of its stops can be applied to this diff, so asking again may help. */
+const createUnusableWalkthroughError = () => {
+  const error = new Error(NO_USABLE_STOPS_MESSAGE);
+  error.name = UNUSABLE_WALKTHROUGH_ERROR_NAME;
+  return error;
+};
+
+const isUnusableWalkthroughError = (error: unknown) =>
+  error instanceof Error && error.name === UNUSABLE_WALKTHROUGH_ERROR_NAME;
+
+/** Says why every stop in an agent response was dropped, in terms the agent can act on. */
+const describeUnusableStops = (response: AgentJson, index: WalkthroughIndex) => {
+  const stops: Array<AgentJson> = (
+    Array.isArray(response?.chapters) ? response.chapters : []
+  ).flatMap((chapter: AgentJson) => (Array.isArray(chapter?.stops) ? chapter.stops : []));
+  if (stops.length === 0) {
+    return 'The response had no stops.';
+  }
+
+  const unknownHunkIds = new Set<string>();
+  let withUnknownHunks = 0;
+  let withTooManyHunks = 0;
+  let withoutHunks = 0;
+  let withoutProse = 0;
+  for (const stop of stops) {
+    const hunkIds = normalizeStringArray(stop?.hunkIds);
+    const unknown = hunkIds.filter((hunkId) => !index.hunkById.has(hunkId));
+    if (hunkIds.length === 0) {
+      withoutHunks += 1;
+    } else if (hunkIds.length > MAX_HUNKS_PER_WALKTHROUGH_GROUP) {
+      withTooManyHunks += 1;
+    } else if (unknown.length > 0) {
+      withUnknownHunks += 1;
+      for (const hunkId of unknown) {
+        unknownHunkIds.add(hunkId);
+      }
+    } else if (!cleanRich(stop?.prose)) {
+      withoutProse += 1;
+    }
+  }
+
+  const problems = [
+    withUnknownHunks > 0 &&
+      `${withUnknownHunks} used hunk ids that are not in this diff (${listHunkIds([...unknownHunkIds].slice(0, MAX_REPORTED_UNKNOWN_HUNK_IDS))})`,
+    withTooManyHunks > 0 &&
+      `${withTooManyHunks} listed more than ${MAX_HUNKS_PER_WALKTHROUGH_GROUP} hunks`,
+    withoutHunks > 0 && `${withoutHunks} listed no hunks`,
+    withoutProse > 0 && `${withoutProse} had no prose`,
+  ].filter(Boolean);
+  return `The response had ${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}; ${problems.length > 0 ? problems.join(', ') : 'none could be applied'}.`;
+};
+
 const normalizeNarrativeWalkthrough = (
   input: AgentJson,
   files: ReadonlyArray<ChangedFile>,
@@ -604,7 +662,7 @@ const normalizeNarrativeWalkthrough = (
   const coveredHunkIds = new Set<string>();
   const { chapters, itemIds, stopCount } = normalizeChapters(input, index, coveredHunkIds);
   if (chapters.length === 0 || stopCount === 0) {
-    throw new Error('Narrative walkthrough has no chapters with resolvable stops.');
+    throw createUnusableWalkthroughError();
   }
 
   const support = normalizeAuthoredSupport(input, index, coveredHunkIds, itemIds);
@@ -1193,40 +1251,63 @@ const readNarrativeWalkthrough = async (
       previousWalkthrough,
       prompts,
     );
-    agentOptions?.onProgress?.('agent-generation');
-    const response = await agent.run(
-      state.root,
-      prompt,
-      narrativeWalkthroughResponseSchema,
-      'walkthrough.json',
-      `${agent.label} walkthrough timed out after ${Math.ceil(timeoutMs / 1_000)} seconds while processing ${fileCount} files and ${hunkCount} reviewable hunks.`,
-      {
-        ...agentOptions,
-        timeoutMs,
-      },
-    );
-    agentOptions?.onProgress?.('response-received');
-    const walkthrough = normalizeNarrativeWalkthrough(
-      response,
-      state.files,
-      {
-        agent: agent.id,
-        branch: state.branch,
-        generatedAt: state.generatedAt,
-        partialEvidence,
-        root: state.root,
-        source: state.source,
-      },
-      hunkIdByAlias,
-    );
-    if (context && !walkthrough.context) {
-      walkthrough.context = context;
-    }
+    const startedAt = Date.now();
+    let retryNote = '';
+    for (let attempt = 1; ; attempt += 1) {
+      agentOptions?.onProgress?.('agent-generation');
+      const response = await agent.run(
+        state.root,
+        `${prompt}${retryNote}`,
+        narrativeWalkthroughResponseSchema,
+        'walkthrough.json',
+        `${agent.label} walkthrough timed out after ${Math.ceil(timeoutMs / 1_000)} seconds while processing ${fileCount} files and ${hunkCount} reviewable hunks.`,
+        {
+          ...agentOptions,
+          timeoutMs: attempt === 1 ? timeoutMs : timeoutMs - (Date.now() - startedAt),
+        },
+      );
+      agentOptions?.onProgress?.('response-received');
+      try {
+        const walkthrough = normalizeNarrativeWalkthrough(
+          response,
+          state.files,
+          {
+            agent: agent.id,
+            branch: state.branch,
+            generatedAt: state.generatedAt,
+            partialEvidence,
+            root: state.root,
+            source: state.source,
+          },
+          hunkIdByAlias,
+        );
+        if (context && !walkthrough.context) {
+          walkthrough.context = context;
+        }
 
-    return {
-      status: 'ready',
-      walkthrough,
-    };
+        return {
+          status: 'ready',
+          walkthrough,
+        };
+      } catch (error) {
+        if (!isUnusableWalkthroughError(error)) {
+          throw error;
+        }
+
+        // Models occasionally return only stops that cannot be applied to this diff.
+        // Asking again, with what was wrong, almost always fixes it.
+        const detail = describeUnusableStops(response, indexFiles(state.files, hunkIdByAlias));
+        const reason = `${NO_USABLE_STOPS_MESSAGE} ${detail}`;
+        agentOptions?.onUnusableResponse?.({ reason, response });
+        if (
+          attempt >= MAX_GENERATION_ATTEMPTS ||
+          timeoutMs - (Date.now() - startedAt) < MIN_RETRY_BUDGET_MS
+        ) {
+          throw new Error(reason);
+        }
+        retryNote = `\n\nYour previous response could not be used. ${detail} Return the complete walkthrough again. Use only the hunk aliases from the digest (for example h1), at most ${MAX_HUNKS_PER_WALKTHROUGH_GROUP} hunkIds per stop, and prose for every stop.`;
+      }
+    }
   } catch (error) {
     if (agent.isNotFoundError(error)) {
       return {

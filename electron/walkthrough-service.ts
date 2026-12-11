@@ -18,7 +18,11 @@ import {
 } from './narrative-walkthrough.ts';
 import { mergeWalkthroughContexts } from './walkthrough-context.ts';
 import { diagnoseWalkthroughMismatch } from './walkthrough-diagnosis.ts';
-import { readStoredWalkthrough, writeStoredWalkthrough } from './walkthrough-store.ts';
+import {
+  readStoredWalkthrough,
+  saveUnusableWalkthrough,
+  writeStoredWalkthrough,
+} from './walkthrough-store.ts';
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -149,6 +153,14 @@ export async function loadWalkthrough({
         onModelFallback: async (fallback, original) => {
           generatedModel = fallback;
           await agentOptions.onModelFallback?.(fallback, original);
+        },
+        onUnusableResponse: (details) => {
+          const { baseSha, headSha, url } = state.source as {
+            baseSha?: string;
+            headSha?: string;
+            url?: string;
+          };
+          saveUnusableWalkthrough(details, { baseSha, headSha, type: state.source.type, url });
         },
       },
       context,

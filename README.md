@@ -397,6 +397,10 @@ the selection during the run. Walkthroughs with at least 100 reviewable hunks us
 reasoning when Terra is the configured default and no explicit effort is configured. An explicit
 effort keeps the selected model for these large walkthroughs.
 
+If a model replies with no stops that can be applied to the diff (for example, hunk ids that are not
+in it), Codophon asks once more and says what was wrong. If that fails too, the error explains why,
+and the unusable replies are kept (the latest ten) in `~/.codophon/walkthrough-failures/`.
+
 Install the backend you want and verify it is available before using `codophon -w`:
 
 ```bash

@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
@@ -111,4 +119,24 @@ test('rejects malformed and incompatible cache records', () => {
     }),
   );
   expect(store.readStoredWalkthrough(cacheKey)).toBe(null);
+});
+
+test('keeps only the latest unusable agent responses for diagnosis', () => {
+  const directory = join(home, 'failures');
+  for (let index = 0; index < 12; index += 1) {
+    store.saveUnusableWalkthrough(
+      { reason: `reason ${index}`, response: { chapters: [] } },
+      { type: 'pull-request', url: 'https://example.test/pr/1' },
+      directory,
+    );
+  }
+
+  const files = readdirSync(directory).toSorted();
+  expect(files).toHaveLength(10);
+  const newest = JSON.parse(readFileSync(join(directory, files.at(-1) as string), 'utf8'));
+  expect(newest).toMatchObject({
+    reason: 'reason 11',
+    response: { chapters: [] },
+    source: { type: 'pull-request', url: 'https://example.test/pr/1' },
+  });
 });
