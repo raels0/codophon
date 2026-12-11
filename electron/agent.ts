@@ -20,6 +20,8 @@ export type AgentOptions = {
   model?: string;
   onModelFallback?: (fallbackModel: string, originalModel: string) => Promise<void> | void;
   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
+  /** The agent answered, but its response could not be used; lets the caller keep it for diagnosis. */
+  onUnusableResponse?: (details: { reason: string; response: unknown }) => void;
   reasoningEffort?: string;
   timeoutMs?: number;
 };

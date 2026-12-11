@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -134,4 +135,42 @@ const writeStoredWalkthrough = (
   }
 };
 
-export { getWalkthroughStorePath, readStoredWalkthrough, writeStoredWalkthrough };
+const MAX_SAVED_UNUSABLE_WALKTHROUGHS = 10;
+
+const getUnusableWalkthroughDir = () => join(homedir(), '.codophon', 'walkthrough-failures');
+
+let savedUnusableWalkthroughs = 0;
+
+/**
+ * Keeps the latest agent responses that could not be applied, so a failed walkthrough can be
+ * diagnosed afterwards. Diagnostics must never affect the walkthrough itself.
+ */
+const saveUnusableWalkthrough = (
+  details: { reason: string; response: unknown },
+  source: Record<string, unknown>,
+  directory = getUnusableWalkthroughDir(),
+) => {
+  try {
+    mkdirSync(directory, { recursive: true });
+    const savedAt = new Date().toISOString();
+    // The counter keeps names in save order when several land in the same millisecond.
+    const sequence = String((savedUnusableWalkthroughs += 1) % 10_000).padStart(4, '0');
+    const name = `${savedAt.replaceAll(/[:.]/g, '-')}-${sequence}-${randomUUID().slice(0, 8)}.json`;
+    writeFileSync(join(directory, name), JSON.stringify({ ...details, savedAt, source }, null, 2));
+    const saved = readdirSync(directory)
+      .filter((file) => file.endsWith('.json'))
+      .toSorted();
+    for (const file of saved.slice(0, -MAX_SAVED_UNUSABLE_WALKTHROUGHS)) {
+      rmSync(join(directory, file), { force: true });
+    }
+  } catch {
+    // Ignored on purpose.
+  }
+};
+
+export {
+  getWalkthroughStorePath,
+  readStoredWalkthrough,
+  saveUnusableWalkthrough,
+  writeStoredWalkthrough,
+};

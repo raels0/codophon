@@ -394,7 +394,8 @@ test('scales walkthrough timeouts passed to the agent', async () => {
         isNotFoundError: () => false,
         label: 'Codex',
         run: async (_root, _prompt, _schema, _outputName, _timeoutMessage, options) => {
-          timeoutMs = options?.timeoutMs ?? 0;
+          // An empty response is retried, and only the first call carries the full budget.
+          timeoutMs ||= options?.timeoutMs ?? 0;
           return {
             chapters: [],
             focus: 'Review the change.',
@@ -418,6 +419,110 @@ test('scales walkthrough timeouts passed to the agent', async () => {
   expect(mediumTimeout).toBeLessThan(300_000);
   expect(largeTimeout).toBe(300_000);
   expect(await readTimeout(4, 180_000)).toBe(180_000);
+});
+
+const unusableResponse = () => {
+  const input = baseInput();
+  return {
+    ...input,
+    chapters: [
+      { ...input.chapters[0], stops: [{ ...input.chapters[0].stops[0], hunkIds: ['h99'] }] },
+    ],
+  };
+};
+
+const retryState = () =>
+  repositoryState({
+    branch: 'main',
+    files,
+    generatedAt: 1,
+    root: '/repo',
+    source: { type: 'working-tree' },
+  });
+
+test('asks the agent again, saying what was wrong, when none of its stops can be applied', async () => {
+  const prompts: Array<string> = [];
+  const unusable: Array<string> = [];
+  const agent: AgentRunner = {
+    ...getAgent('codex'),
+    run: async (_root, prompt) => {
+      prompts.push(prompt);
+      return prompts.length === 1
+        ? unusableResponse()
+        : {
+            ...baseInput(),
+            chapters: [
+              {
+                ...baseInput().chapters[0],
+                stops: [{ ...baseInput().chapters[0].stops[0], hunkIds: ['h1'] }],
+              },
+            ],
+          };
+    },
+  };
+
+  const result = await readNarrativeWalkthrough(
+    retryState(),
+    agent,
+    { onUnusableResponse: ({ reason }) => unusable.push(reason) },
+    null,
+  );
+
+  expect(result.status).toBe('ready');
+  expect(prompts).toHaveLength(2);
+  expect(prompts[0]).not.toContain('could not be used');
+  expect(prompts[1]).toContain(
+    'Your previous response could not be used. The response had 1 stop; 1 used hunk ids that are not in this diff (h99).',
+  );
+  expect(unusable).toEqual([
+    'Narrative walkthrough has no chapters with resolvable stops. The response had 1 stop; 1 used hunk ids that are not in this diff (h99).',
+  ]);
+});
+
+test('gives up after a second unusable response and explains why', async () => {
+  let runs = 0;
+  const unusable: Array<string> = [];
+  const agent: AgentRunner = {
+    ...getAgent('codex'),
+    run: async () => {
+      runs += 1;
+      return runs === 1
+        ? unusableResponse()
+        : { ...baseInput(), chapters: [{ ...baseInput().chapters[0], stops: [] }] };
+    },
+  };
+
+  const result = await readNarrativeWalkthrough(
+    retryState(),
+    agent,
+    { onUnusableResponse: ({ reason }) => unusable.push(reason) },
+    null,
+  );
+
+  expect(runs).toBe(2);
+  expect(result).toEqual({
+    reason:
+      'Narrative walkthrough has no chapters with resolvable stops. The response had no stops.',
+    status: 'unavailable',
+  });
+  expect(unusable).toHaveLength(2);
+});
+
+test('does not ask again for a failure that a new response would not fix', async () => {
+  let runs = 0;
+  const agent: AgentRunner = {
+    ...getAgent('codex'),
+    run: async () => {
+      runs += 1;
+      throw new Error('Codex walkthrough timed out after 90 seconds.');
+    },
+  };
+
+  await expect(readNarrativeWalkthrough(retryState(), agent, {}, null)).resolves.toMatchObject({
+    reason: 'Codex walkthrough timed out after 90 seconds.',
+    status: 'unavailable',
+  });
+  expect(runs).toBe(1);
 });
 
 test('prompts generated walkthroughs to use deterministic hunk groups', () => {
