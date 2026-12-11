@@ -332,7 +332,9 @@ or set `settings.diffStyle` to `split` for side-by-side diffs or `unified` for u
 Choose `View > Diff > Word Wrap`, use Toggle Word Wrap in the command bar, or set
 `settings.wordWrap` to `true` to wrap long diff lines.
 Choose `View > Diff > Expand Unchanged Lines` or set `settings.expandUnchanged` to `true` to show
-full files instead of collapsing unchanged lines between hunks.
+full files instead of collapsing unchanged lines between hunks. Otherwise, click the arrows beside a
+collapsed "unmodified lines" separator to reveal about one screenful of context at a time, kept in
+view as it appears; shift-click an arrow to reveal the whole gap.
 Set `settings.renderMarkdownAs` to `source` to open Markdown files as text diffs by default instead
 of rendered previews.
 Choose `View > Diff > Font Size`, use the code font size commands in the command bar, or use
