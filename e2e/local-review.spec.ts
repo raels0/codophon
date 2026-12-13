@@ -109,3 +109,32 @@ test('choosing a file in the tree selects and reveals its diff', async ({ home, 
     await app.close();
   }
 });
+
+const numberedLines = (line300: string) =>
+  `${Array.from({ length: 400 }, (_, index) => (index === 299 ? line300 : `export const line${index + 1} = ${index + 1};`)).join('\n')}\n`;
+
+test('expanding unchanged lines reveals about a page of them and keeps them on screen', async ({
+  home,
+  repo,
+}) => {
+  repo.commit('init', { 'big.ts': numberedLines('export const line300 = 300;') });
+  repo.write({ 'big.ts': numberedLines('export const edited = true;') });
+
+  const app = await Codophon.launch(home, { repositoryPath: repo.path });
+  try {
+    await expect.poll(() => app.diffText()).toContain('edited');
+    const diff = app.page.locator('diffs-container').first();
+    const hiddenLines = diff.locator('[data-content] [data-unmodified-lines]').first();
+    await expect(hiddenLines).toHaveText('296 unmodified lines');
+
+    await diff.locator('[data-gutter] [data-expand-down]:visible').first().click();
+
+    await expect(hiddenLines).not.toHaveText('296 unmodified lines');
+    // The lines just above the first change are what was revealed, and they are on screen.
+    await expect(diff.locator('[data-content] [data-line="290"]').first()).toBeInViewport();
+    // A click reveals a page, not the whole gap.
+    await expect(diff.locator('[data-content] [data-line="150"]')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
