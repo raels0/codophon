@@ -17,6 +17,7 @@ const sharedRuntimeModules = [
   'core/config/defaults.ts',
   'core/config/codophon-config.schema.json',
   'core/lib/narrative-walkthrough-diff.ts',
+  'core/lib/walkthrough-progress-phase.ts',
 ];
 const osxNotarize =
   process.env.APPLE_ID && process.env.APPLE_PASSWORD && process.env.APPLE_TEAM_ID
