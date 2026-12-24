@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vite-plus/test';
+import { WalkthroughProgressPhase } from '../../core/lib/walkthrough-progress-phase.ts';
 import { createWalkthroughProgressReporter } from '../walkthrough-progress.ts';
 
 test('forwards repeated real progress events while the request is current', () => {
@@ -13,20 +14,20 @@ test('forwards repeated real progress events while the request is current', () =
     () => current,
   );
 
-  reportProgress('response-received');
-  reportProgress('response-received');
+  reportProgress(WalkthroughProgressPhase.ResponseReceived);
+  reportProgress(WalkthroughProgressPhase.ResponseReceived);
 
   expect(send.mock.calls).toEqual([
-    ['codophon:walkthroughProgress', { phase: 'response-received' }],
-    ['codophon:walkthroughProgress', { phase: 'response-received' }],
+    ['codophon:walkthroughProgress', { phase: WalkthroughProgressPhase.ResponseReceived }],
+    ['codophon:walkthroughProgress', { phase: WalkthroughProgressPhase.ResponseReceived }],
   ]);
 
   destroyed = true;
-  reportProgress('agent-generation');
+  reportProgress(WalkthroughProgressPhase.AgentGeneration);
   expect(send).toHaveBeenCalledTimes(2);
 
   destroyed = false;
   current = false;
-  reportProgress('agent-generation');
+  reportProgress(WalkthroughProgressPhase.AgentGeneration);
   expect(send).toHaveBeenCalledTimes(2);
 });

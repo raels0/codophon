@@ -10,6 +10,7 @@ import {
   WalkthroughProgress,
   walkthroughResponseLabels,
 } from '../app/components/walkthrough/WalkthroughProgress.tsx';
+import { WalkthroughProgressPhase } from '../lib/walkthrough-progress-phase.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -63,7 +64,7 @@ test('reserves timer space, reveals 3s without shifting, and resets for each sta
   expect(timer()?.textContent).toBe('3s');
   expect(timer()?.classList.contains('visible')).toBe(true);
   const secondStage = Date.now();
-  await render({ phase: 'agent-generation', startedAt: secondStage });
+  await render({ phase: WalkthroughProgressPhase.AgentGeneration, startedAt: secondStage });
   expect(container.textContent).toContain('Analyzing changes…');
   expect(timer()?.textContent).toBe('0s');
   expect(timer()?.classList.contains('visible')).toBe(false);
@@ -71,11 +72,15 @@ test('reserves timer space, reveals 3s without shifting, and resets for each sta
     vi.advanceTimersByTime(3000);
   });
   expect(timer()?.textContent).toBe('3s');
-  await render({ phase: 'agent-generation', startedAt: secondStage });
+  await render({ phase: WalkthroughProgressPhase.AgentGeneration, startedAt: secondStage });
   expect(container.textContent).toContain('Analyzing changes…');
   expect(timer()?.textContent).toBe('3s');
   expect(timer()?.classList.contains('visible')).toBe(true);
-  await render({ phase: 'response-received', responseLabelIndex: 4, startedAt: Date.now() });
+  await render({
+    phase: WalkthroughProgressPhase.ResponseReceived,
+    responseLabelIndex: 4,
+    startedAt: Date.now(),
+  });
   expect(container.textContent).toContain('Creating walkthrough…');
   expect(timer()?.textContent).toBe('0s');
   expect(timer()?.classList.contains('visible')).toBe(false);
@@ -94,7 +99,11 @@ test('keeps counting from the stage start when it is shown again after switching
   let root = createRoot(container);
   await act(async () => {
     root.render(
-      <WalkthroughProgress phase="agent-generation" responseLabelIndex={0} startedAt={startedAt} />,
+      <WalkthroughProgress
+        phase={WalkthroughProgressPhase.AgentGeneration}
+        responseLabelIndex={0}
+        startedAt={startedAt}
+      />,
     );
   });
   await act(async () => root.unmount());
@@ -105,7 +114,11 @@ test('keeps counting from the stage start when it is shown again after switching
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <WalkthroughProgress phase="agent-generation" responseLabelIndex={0} startedAt={startedAt} />,
+      <WalkthroughProgress
+        phase={WalkthroughProgressPhase.AgentGeneration}
+        responseLabelIndex={0}
+        startedAt={startedAt}
+      />,
     );
   });
 

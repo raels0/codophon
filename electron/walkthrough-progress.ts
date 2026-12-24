@@ -6,7 +6,7 @@ const createWalkthroughProgressReporter = (
   webContents: Pick<Electron.WebContents, 'isDestroyed' | 'send'>,
   isCurrent: () => boolean = () => true,
 ) => {
-  return (phase: import('../core/types.ts').WalkthroughProgressPhase) => {
+  return (phase: import('../core/lib/walkthrough-progress-phase.ts').WalkthroughProgressPhase) => {
     if (webContents.isDestroyed() || !isCurrent()) {
       return;
     }

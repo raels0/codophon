@@ -12,6 +12,7 @@ import {
   sumHunkLineCounts,
   type SectionHunk,
 } from '../core/lib/narrative-walkthrough-diff.ts';
+import { WalkthroughProgressPhase } from '../core/lib/walkthrough-progress-phase.ts';
 import type {
   ChangedFile,
   NarrativeWalkthrough,
@@ -1254,7 +1255,7 @@ const readNarrativeWalkthrough = async (
     const startedAt = Date.now();
     let retryNote = '';
     for (let attempt = 1; ; attempt += 1) {
-      agentOptions?.onProgress?.('agent-generation');
+      agentOptions?.onProgress?.(WalkthroughProgressPhase.AgentGeneration);
       const response = await agent.run(
         state.root,
         `${prompt}${retryNote}`,
@@ -1266,7 +1267,7 @@ const readNarrativeWalkthrough = async (
           timeoutMs: attempt === 1 ? timeoutMs : timeoutMs - (Date.now() - startedAt),
         },
       );
-      agentOptions?.onProgress?.('response-received');
+      agentOptions?.onProgress?.(WalkthroughProgressPhase.ResponseReceived);
       try {
         const walkthrough = normalizeNarrativeWalkthrough(
           response,

@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { WalkthroughProgressPhase } from '../core/lib/walkthrough-progress-phase.ts';
 import {
   collectAgentOutput,
   missingAgentError,
@@ -110,9 +111,9 @@ const createClaudeStreamParser = (onProgress: ClaudeOptions['onProgress']) => {
     if (streamEvent?.type === 'content_block_start') {
       const blockType = streamEvent.content_block?.type;
       if (blockType === 'thinking') {
-        onProgress?.('agent-generation');
+        onProgress?.(WalkthroughProgressPhase.AgentGeneration);
       } else if (blockType === 'text' || blockType === 'tool_use') {
-        onProgress?.('response-received');
+        onProgress?.(WalkthroughProgressPhase.ResponseReceived);
       }
       return;
     }
@@ -121,9 +122,9 @@ const createClaudeStreamParser = (onProgress: ClaudeOptions['onProgress']) => {
     }
     const deltaType = streamEvent.delta?.type;
     if (deltaType === 'thinking_delta') {
-      onProgress?.('agent-generation');
+      onProgress?.(WalkthroughProgressPhase.AgentGeneration);
     } else if (deltaType === 'text_delta' || deltaType === 'input_json_delta') {
-      onProgress?.('response-received');
+      onProgress?.(WalkthroughProgressPhase.ResponseReceived);
     }
   };
 

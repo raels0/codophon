@@ -61,7 +61,7 @@ export function Sidebar({
   walkthroughError: WalkthroughError | null;
   walkthroughLoading: boolean;
   walkthroughProgress: {
-    phase: import('../../types.ts').WalkthroughProgressPhase | null;
+    phase: import('../../lib/walkthrough-progress-phase.ts').WalkthroughProgressPhase | null;
     responseLabelIndex: number;
     stageStartedAt: number;
   };

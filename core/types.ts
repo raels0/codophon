@@ -207,10 +207,10 @@ export type RepositoryState = {
   viewedFiles?: Readonly<Record<string, string>>;
 };
 
-export type WalkthroughProgressPhase = 'agent-generation' | 'response-received';
+export type { WalkthroughProgressPhase } from './lib/walkthrough-progress-phase.ts';
 
 export type WalkthroughProgressEvent = {
-  phase: WalkthroughProgressPhase;
+  phase: import('./lib/walkthrough-progress-phase.ts').WalkthroughProgressPhase;
 };
 
 /** A review's repository is being downloaded because it is not on this computer yet. */

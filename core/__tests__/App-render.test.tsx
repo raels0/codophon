@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import App from '../App.tsx';
 import { createDefaultConfig } from '../config/defaults.ts';
 import { writeReloadSelection } from '../lib/reload-selection.ts';
+import { WalkthroughProgressPhase } from '../lib/walkthrough-progress-phase.ts';
 import type {
   ChangedFile,
   NarrativeWalkthrough,
@@ -1151,12 +1152,12 @@ test('walkthrough progress events replace the loading line without exposing agen
     expect(container.textContent).toContain('Generating walkthrough…');
   });
   await act(async () => {
-    onProgress?.({ phase: 'agent-generation' });
+    onProgress?.({ phase: WalkthroughProgressPhase.AgentGeneration });
   });
   expect(container.textContent).toContain('Analyzing changes…');
   expect(container.textContent).not.toContain('Generating walkthrough…');
   await act(async () => {
-    onProgress?.({ phase: 'response-received' });
+    onProgress?.({ phase: WalkthroughProgressPhase.ResponseReceived });
   });
   expect(container.textContent).toContain('Building walkthrough…');
   expect(container.querySelector('.wt-generation')).toBeNull();

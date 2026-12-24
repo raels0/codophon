@@ -5,6 +5,7 @@ import {
   createTemporaryDirectory,
   createTemporaryEnvironment,
 } from '../../core/__tests__/helpers/resources.ts';
+import { WalkthroughProgressPhase } from '../../core/lib/walkthrough-progress-phase.ts';
 import { createCopilotModelLoader, matchCopilotModels } from '../copilot-models.ts';
 import {
   DEFAULT_OPENCODE_MODEL,
@@ -303,7 +304,10 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
     ),
   ).resolves.toBe('{"version":1}');
 
-  expect(phases).toEqual(['agent-generation', 'response-received']);
+  expect(phases).toEqual([
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.ResponseReceived,
+  ]);
   const calls = (await readFile(argsPath, 'utf8'))
     .trim()
     .split('\n')
