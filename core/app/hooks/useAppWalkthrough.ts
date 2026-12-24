@@ -59,7 +59,8 @@ export function useAppWalkthrough({
     phase: WalkthroughProgressEvent['phase'] | null;
     responseLabelIndex: number;
     stageRevision: number;
-  }>({ phase: null, responseLabelIndex: -1, stageRevision: 0 });
+    stageStartedAt: number;
+  }>(() => ({ phase: null, responseLabelIndex: -1, stageRevision: 0, stageStartedAt: Date.now() }));
   const [walkthroughUnread, setWalkthroughUnread] = useState(false);
   const activeReviewCommandTargetRef = useRef<ReviewCommandTarget | null>(null);
   const walkthroughRequestRef = useRef(0);
@@ -84,6 +85,7 @@ export function useAppWalkthrough({
                 phase: progress.phase,
                 responseLabelIndex: current.responseLabelIndex,
                 stageRevision: current.stageRevision + 1,
+                stageStartedAt: Date.now(),
               },
         );
       }),
@@ -95,6 +97,7 @@ export function useAppWalkthrough({
       phase: null,
       responseLabelIndex: nextWalkthroughResponseLabelIndex(current.responseLabelIndex),
       stageRevision: current.stageRevision + 1,
+      stageStartedAt: Date.now(),
     }));
     setWalkthroughLoading(true);
   }, []);

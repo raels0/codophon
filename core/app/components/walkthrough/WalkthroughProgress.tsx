@@ -18,26 +18,21 @@ const TIMER_THRESHOLD_SECONDS = 3;
 export function WalkthroughProgress({
   phase,
   responseLabelIndex,
-  stageRevision,
+  startedAt,
 }: {
   phase: WalkthroughProgressPhase | null;
   responseLabelIndex: number;
-  stageRevision: number;
+  /** When the current stage began. Kept by the caller so switching views does not restart it. */
+  startedAt: number;
 }) {
-  const [timerState, setTimerState] = useState({ elapsedSeconds: 0, stageRevision });
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setTimerState({
-        elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
-        stageRevision,
-      });
-    }, 250);
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, [stageRevision]);
+  }, []);
 
-  const elapsedSeconds = timerState.stageRevision === stageRevision ? timerState.elapsedSeconds : 0;
+  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   const showTimer = elapsedSeconds >= TIMER_THRESHOLD_SECONDS;
   const label =
     phase === 'agent-generation'
