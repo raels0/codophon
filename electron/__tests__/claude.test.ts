@@ -5,6 +5,7 @@ import {
   createTemporaryDirectory,
   createTemporaryEnvironment,
 } from '../../core/__tests__/helpers/resources.ts';
+import { WalkthroughProgressPhase } from '../../core/lib/walkthrough-progress-phase.ts';
 import {
   CLAUDE_NOT_FOUND_CODE,
   DEFAULT_CLAUDE_MODEL,
@@ -134,7 +135,10 @@ test('maps Claude thinking and text deltas to semantic walkthrough progress', as
     }),
   ).resolves.toBe('{"version":1}');
 
-  expect(phases).toEqual(['agent-generation', 'response-received']);
+  expect(phases).toEqual([
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.ResponseReceived,
+  ]);
   expect(calls[0].args).toContain('stream-json');
   expect(calls[0].args).toContain('--verbose');
   expect(calls[0].args).toContain('--include-partial-messages');
@@ -198,10 +202,10 @@ test('maps Claude structured output deltas to response progress', async () => {
   ).resolves.toBe('{"version":1}');
 
   expect(phases).toEqual([
-    'agent-generation',
-    'agent-generation',
-    'response-received',
-    'response-received',
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.ResponseReceived,
+    WalkthroughProgressPhase.ResponseReceived,
   ]);
 });
 

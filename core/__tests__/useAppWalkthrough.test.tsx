@@ -5,6 +5,7 @@
 import { act } from 'react';
 import { expect, test, vi } from 'vite-plus/test';
 import { useAppWalkthrough } from '../app/hooks/useAppWalkthrough.ts';
+import { WalkthroughProgressPhase } from '../lib/walkthrough-progress-phase.ts';
 import type { NarrativeWalkthrough, RepositoryState, WalkthroughProgressEvent } from '../types.ts';
 import { createChangedFile } from './helpers/fixtures.ts';
 import { renderReact, waitFor } from './helpers/react.tsx';
@@ -167,9 +168,15 @@ test('walkthrough controller routes progress and commit APIs through current sta
   const { getController } = view;
 
   await act(async () => {
-    onProgress?.({ phase: 'agent-generation' });
+    onProgress?.({ phase: WalkthroughProgressPhase.AgentGeneration });
   });
-  expect(getController().walkthroughProgress.phase).toBe('agent-generation');
+  expect(getController().walkthroughProgress.phase).toBe(WalkthroughProgressPhase.AgentGeneration);
+  expect(getController().walkthroughProgress.stageRevision).toBe(1);
+  // A phase this renderer does not know, e.g. from a newer main process, is ignored.
+  await act(async () => {
+    onProgress?.({ phase: 'reticulating-splines' } as unknown as WalkthroughProgressEvent);
+  });
+  expect(getController().walkthroughProgress.phase).toBe(WalkthroughProgressPhase.AgentGeneration);
   expect(getController().walkthroughProgress.stageRevision).toBe(1);
   await act(async () => {
     await getController().commitSession.commit({

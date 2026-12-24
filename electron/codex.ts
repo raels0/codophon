@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { WalkthroughProgressPhase } from '../core/lib/walkthrough-progress-phase.ts';
 import {
   collectAgentOutput,
   missingAgentError,
@@ -244,7 +245,7 @@ const createCodexEventParser = (onProgress: CodexOptions['onProgress']) => {
     }
 
     if (event.type === 'thread.started') {
-      onProgress?.('agent-generation');
+      onProgress?.(WalkthroughProgressPhase.AgentGeneration);
       return;
     }
 
@@ -253,7 +254,7 @@ const createCodexEventParser = (onProgress: CodexOptions['onProgress']) => {
       (event.type === 'item.started' && itemType !== 'agent_message') ||
       (event.type === 'item.completed' && itemType === 'reasoning')
     ) {
-      onProgress?.('agent-generation');
+      onProgress?.(WalkthroughProgressPhase.AgentGeneration);
       return;
     }
 
@@ -261,7 +262,7 @@ const createCodexEventParser = (onProgress: CodexOptions['onProgress']) => {
       (event.type === 'item.started' || event.type === 'item.completed') &&
       itemType === 'agent_message'
     ) {
-      onProgress?.('response-received');
+      onProgress?.(WalkthroughProgressPhase.ResponseReceived);
       const text = event.item?.text;
       if (typeof text === 'string' && text.trim()) {
         lastMessage = text;

@@ -10,6 +10,7 @@ import {
   WalkthroughProgress,
   walkthroughResponseLabels,
 } from '../app/components/walkthrough/WalkthroughProgress.tsx';
+import { WalkthroughProgressPhase } from '../lib/walkthrough-progress-phase.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -42,9 +43,17 @@ test('reserves timer space, reveals 3s without shifting, and resets for each sta
       container.remove();
     },
   };
-  await act(async () => {
-    root?.render(<WalkthroughProgress phase={null} responseLabelIndex={0} stageRevision={0} />);
-  });
+  const render = async (
+    props: Omit<Parameters<typeof WalkthroughProgress>[0], 'responseLabelIndex'> & {
+      responseLabelIndex?: number;
+    },
+  ) => {
+    await act(async () => {
+      root?.render(<WalkthroughProgress responseLabelIndex={0} {...props} />);
+    });
+  };
+  const firstStage = Date.now();
+  await render({ phase: null, startedAt: firstStage });
   const timer = () => container.querySelector<HTMLElement>('.walkthrough-progress-timer');
   expect(container.textContent).toContain('Generating walkthrough…');
   expect(timer()?.textContent).toBe('0s');
@@ -54,11 +63,8 @@ test('reserves timer space, reveals 3s without shifting, and resets for each sta
   });
   expect(timer()?.textContent).toBe('3s');
   expect(timer()?.classList.contains('visible')).toBe(true);
-  await act(async () => {
-    root?.render(
-      <WalkthroughProgress phase="agent-generation" responseLabelIndex={0} stageRevision={1} />,
-    );
-  });
+  const secondStage = Date.now();
+  await render({ phase: WalkthroughProgressPhase.AgentGeneration, startedAt: secondStage });
   expect(container.textContent).toContain('Analyzing changes…');
   expect(timer()?.textContent).toBe('0s');
   expect(timer()?.classList.contains('visible')).toBe(false);
@@ -66,18 +72,14 @@ test('reserves timer space, reveals 3s without shifting, and resets for each sta
     vi.advanceTimersByTime(3000);
   });
   expect(timer()?.textContent).toBe('3s');
-  await act(async () => {
-    root?.render(
-      <WalkthroughProgress phase="agent-generation" responseLabelIndex={0} stageRevision={1} />,
-    );
-  });
+  await render({ phase: WalkthroughProgressPhase.AgentGeneration, startedAt: secondStage });
   expect(container.textContent).toContain('Analyzing changes…');
   expect(timer()?.textContent).toBe('3s');
   expect(timer()?.classList.contains('visible')).toBe(true);
-  await act(async () => {
-    root?.render(
-      <WalkthroughProgress phase="response-received" responseLabelIndex={4} stageRevision={2} />,
-    );
+  await render({
+    phase: WalkthroughProgressPhase.ResponseReceived,
+    responseLabelIndex: 4,
+    startedAt: Date.now(),
   });
   expect(container.textContent).toContain('Creating walkthrough…');
   expect(timer()?.textContent).toBe('0s');
@@ -87,4 +89,40 @@ test('reserves timer space, reveals 3s without shifting, and resets for each sta
   });
   expect(timer()?.textContent).toBe('3s');
   expect(timer()?.classList.contains('visible')).toBe(true);
+});
+
+test('keeps counting from the stage start when it is shown again after switching views', async () => {
+  vi.useFakeTimers();
+  const container = document.createElement('div');
+  document.body.append(container);
+  const startedAt = Date.now();
+  let root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <WalkthroughProgress
+        phase={WalkthroughProgressPhase.AgentGeneration}
+        responseLabelIndex={0}
+        startedAt={startedAt}
+      />,
+    );
+  });
+  await act(async () => root.unmount());
+
+  await act(async () => {
+    vi.advanceTimersByTime(42_000);
+  });
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <WalkthroughProgress
+        phase={WalkthroughProgressPhase.AgentGeneration}
+        responseLabelIndex={0}
+        startedAt={startedAt}
+      />,
+    );
+  });
+
+  expect(container.querySelector('.walkthrough-progress-timer')?.textContent).toBe('42s');
+  await act(async () => root.unmount());
+  container.remove();
 });

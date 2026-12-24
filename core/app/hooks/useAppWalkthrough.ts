@@ -6,12 +6,15 @@ import {
   type ReviewCommandTarget,
 } from '../../lib/review-command-target.ts';
 import { getSourceKey } from '../../lib/source.ts';
+import {
+  isWalkthroughProgressPhase,
+  type WalkthroughProgressPhase,
+} from '../../lib/walkthrough-progress-phase.ts';
 import type {
   ChangedFile,
   NarrativeWalkthrough,
   NarrativeWalkthroughRequestOptions,
   RepositoryState,
-  WalkthroughProgressEvent,
 } from '../../types.ts';
 import type { CommitSession } from '../components/walkthrough/CommitView.tsx';
 import type { WalkthroughReviewTarget } from '../components/walkthrough/NarrativeWalkthroughView.tsx';
@@ -56,10 +59,11 @@ export function useAppWalkthrough({
   );
   const [walkthroughLoading, setWalkthroughLoading] = useState(false);
   const [walkthroughProgress, setWalkthroughProgress] = useState<{
-    phase: WalkthroughProgressEvent['phase'] | null;
+    phase: WalkthroughProgressPhase | null;
     responseLabelIndex: number;
     stageRevision: number;
-  }>({ phase: null, responseLabelIndex: -1, stageRevision: 0 });
+    stageStartedAt: number;
+  }>(() => ({ phase: null, responseLabelIndex: -1, stageRevision: 0, stageStartedAt: Date.now() }));
   const [walkthroughUnread, setWalkthroughUnread] = useState(false);
   const activeReviewCommandTargetRef = useRef<ReviewCommandTarget | null>(null);
   const walkthroughRequestRef = useRef(0);
@@ -77,13 +81,19 @@ export function useAppWalkthrough({
   useEffect(
     () =>
       window.codophon.onWalkthroughProgress((progress) => {
+        // Ignore anything this renderer does not know how to show, such as a phase from a newer main process.
+        if (!isWalkthroughProgressPhase(progress?.phase)) {
+          return;
+        }
+        const { phase } = progress;
         setWalkthroughProgress((current) =>
-          current.phase === progress.phase
+          current.phase === phase
             ? current
             : {
-                phase: progress.phase,
+                phase,
                 responseLabelIndex: current.responseLabelIndex,
                 stageRevision: current.stageRevision + 1,
+                stageStartedAt: Date.now(),
               },
         );
       }),
@@ -95,6 +105,7 @@ export function useAppWalkthrough({
       phase: null,
       responseLabelIndex: nextWalkthroughResponseLabelIndex(current.responseLabelIndex),
       stageRevision: current.stageRevision + 1,
+      stageStartedAt: Date.now(),
     }));
     setWalkthroughLoading(true);
   }, []);

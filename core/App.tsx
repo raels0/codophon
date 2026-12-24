@@ -1534,7 +1534,7 @@ export default function App({
           <WalkthroughProgress
             phase={walkthroughProgress.phase}
             responseLabelIndex={walkthroughProgress.responseLabelIndex}
-            stageRevision={walkthroughProgress.stageRevision}
+            startedAt={walkthroughProgress.stageStartedAt}
           />
         ) : (
           <span className="startup-loading-message">Thinking…</span>

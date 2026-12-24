@@ -61,9 +61,9 @@ export function Sidebar({
   walkthroughError: WalkthroughError | null;
   walkthroughLoading: boolean;
   walkthroughProgress: {
-    phase: import('../../types.ts').WalkthroughProgressPhase | null;
+    phase: import('../../lib/walkthrough-progress-phase.ts').WalkthroughProgressPhase | null;
     responseLabelIndex: number;
-    stageRevision: number;
+    stageStartedAt: number;
   };
 }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -122,7 +122,7 @@ export function Sidebar({
                 <WalkthroughProgress
                   phase={walkthroughProgress.phase}
                   responseLabelIndex={walkthroughProgress.responseLabelIndex}
-                  stageRevision={walkthroughProgress.stageRevision}
+                  startedAt={walkthroughProgress.stageStartedAt}
                 />
               </div>
             </div>

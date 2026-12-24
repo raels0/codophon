@@ -5,6 +5,7 @@ import {
   createTemporaryDirectory,
   createTemporaryEnvironment,
 } from '../../core/__tests__/helpers/resources.ts';
+import { WalkthroughProgressPhase } from '../../core/lib/walkthrough-progress-phase.ts';
 import {
   CODEX_NOT_FOUND_CODE,
   DEFAULT_OPENAI_MODEL,
@@ -369,7 +370,11 @@ test('reports walkthrough progress from codex exec events', async () => {
     onProgress: (phase) => phases.push(phase),
   });
 
-  expect(phases).toEqual(['agent-generation', 'agent-generation', 'response-received']);
+  expect(phases).toEqual([
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.ResponseReceived,
+  ]);
 });
 
 test('forwards per-call Codex reasoning effort overrides', async () => {

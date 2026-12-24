@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { WalkthroughProgressPhase } from '../core/lib/walkthrough-progress-phase.ts';
 import {
   collectAgentOutput,
   missingAgentError,
@@ -161,7 +162,7 @@ const readOpenCodeServerText = (output: string) => {
 const handleOpenCodeProgressEvent = (
   input: unknown,
   sessionId: string,
-  onProgress: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void,
+  onProgress: (phase: WalkthroughProgressPhase) => void,
   state: { assistantMessageIds: Set<string>; textParts: Map<string, string> },
 ) => {
   const event = (input as any)?.payload || input;
@@ -193,7 +194,7 @@ const handleOpenCodeProgressEvent = (
     (event.type === 'message.part.updated' &&
       ['reasoning', 'step-start'].includes(properties.part?.type))
   ) {
-    onProgress('agent-generation');
+    onProgress(WalkthroughProgressPhase.AgentGeneration);
     return;
   }
 
@@ -202,7 +203,7 @@ const handleOpenCodeProgressEvent = (
     event.type === 'session.next.text.delta' ||
     (event.type === 'message.part.updated' && properties.part?.type === 'text')
   ) {
-    onProgress('response-received');
+    onProgress(WalkthroughProgressPhase.ResponseReceived);
   }
 
   if (
@@ -212,14 +213,14 @@ const handleOpenCodeProgressEvent = (
   ) {
     const partId = String(properties.partID || state.textParts.size);
     state.textParts.set(partId, `${state.textParts.get(partId) || ''}${properties.delta}`);
-    onProgress('response-received');
+    onProgress(WalkthroughProgressPhase.ResponseReceived);
   }
 };
 
 const consumeOpenCodeEventStream = async (
   response: Response,
   sessionId: string,
-  onProgress: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void,
+  onProgress: (phase: WalkthroughProgressPhase) => void,
   state: { assistantMessageIds: Set<string>; textParts: Map<string, string> },
 ) => {
   if (!response.body) {

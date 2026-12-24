@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { WalkthroughProgressPhase } from '../../../types.ts';
+import { WalkthroughProgressPhase } from '../../../lib/walkthrough-progress-phase.ts';
 
 export const walkthroughResponseLabels = [
   'Building walkthrough…',
@@ -15,36 +15,44 @@ export const nextWalkthroughResponseLabelIndex = (current: number) =>
 
 const TIMER_THRESHOLD_SECONDS = 3;
 
+const getProgressLabel = (phase: WalkthroughProgressPhase | null, responseLabelIndex: number) => {
+  switch (phase) {
+    case null:
+      return 'Generating walkthrough…';
+    case WalkthroughProgressPhase.AgentGeneration:
+      return 'Analyzing changes…';
+    case WalkthroughProgressPhase.ResponseReceived:
+      return walkthroughResponseLabels[
+        Math.abs(responseLabelIndex) % walkthroughResponseLabels.length
+      ];
+    default: {
+      // A new phase must get a label here.
+      const unhandled: never = phase;
+      return unhandled;
+    }
+  }
+};
+
 export function WalkthroughProgress({
   phase,
   responseLabelIndex,
-  stageRevision,
+  startedAt,
 }: {
   phase: WalkthroughProgressPhase | null;
   responseLabelIndex: number;
-  stageRevision: number;
+  /** When the current stage began. Kept by the caller so switching views does not restart it. */
+  startedAt: number;
 }) {
-  const [timerState, setTimerState] = useState({ elapsedSeconds: 0, stageRevision });
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setTimerState({
-        elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
-        stageRevision,
-      });
-    }, 250);
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, [stageRevision]);
+  }, []);
 
-  const elapsedSeconds = timerState.stageRevision === stageRevision ? timerState.elapsedSeconds : 0;
+  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   const showTimer = elapsedSeconds >= TIMER_THRESHOLD_SECONDS;
-  const label =
-    phase === 'agent-generation'
-      ? 'Analyzing changes…'
-      : phase === 'response-received'
-        ? walkthroughResponseLabels[Math.abs(responseLabelIndex) % walkthroughResponseLabels.length]
-        : 'Generating walkthrough…';
+  const label = getProgressLabel(phase, responseLabelIndex);
 
   return (
     <span aria-live="polite" className="walkthrough-progress" role="status">

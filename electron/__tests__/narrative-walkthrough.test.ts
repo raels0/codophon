@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import { changedFiles, repositoryState } from '../../core/__tests__/helpers/fixtures.ts';
+import { WalkthroughProgressPhase } from '../../core/lib/walkthrough-progress-phase.ts';
 import type { WalkthroughContext } from '../../core/types.ts';
 import narrativeSchemaJson from '../../core/walkthrough/narrative-walkthrough.schema.json' with { type: 'json' };
 import { getAgent, type AgentRunner } from '../agent.ts';
@@ -126,7 +127,10 @@ test('reports only the long-running walkthrough generation phases', async () => 
     },
   });
 
-  expect(phases).toEqual(['agent-generation', 'response-received']);
+  expect(phases).toEqual([
+    WalkthroughProgressPhase.AgentGeneration,
+    WalkthroughProgressPhase.ResponseReceived,
+  ]);
   expect(runOptions.reasoningEffort).toBeUndefined();
   expect(runOptions.timeoutMs).toBe(90_000);
   expect(runSchema.required).toEqual(Object.keys(runSchema.properties));
