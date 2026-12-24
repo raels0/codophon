@@ -352,7 +352,10 @@ what changes from before to after, an optional diagram of the changed flow, and 
 short explanations of how the change works. Use **View implementation** to jump to the cited diff hunk.
 Codophon distinguishes inferred goals from stated intent and flags incomplete patch evidence. The
 background uses only the description, code comments, and the diff, because the agent can't browse
-the rest of the repository.
+the rest of the repository. Each part of the overview has a word budget (for example, at most 80
+words for the new behavior). If a model writes past it, a fast model on the same agent (Claude
+Haiku, GPT-5.6 Luna, or Claude Haiku through GitHub Copilot in OpenCode; otherwise the same model)
+rewrites that part to fit, and if that fails the text ends at the last sentence that fits.
 
 When a pull request defines new interfaces, such as shared types, data shapes, or settings that other
 code depends on, the walkthrough puts them first and together, then follows the code that implements

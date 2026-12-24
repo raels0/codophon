@@ -364,6 +364,122 @@ test('keeps an overview background, drops an empty one, and bounds its length', 
   expect(normalize('x'.repeat(2_000))?.background?.length).toBeLessThan(700);
 });
 
+const overviewState = () =>
+  repositoryState({
+    branch: 'main',
+    files,
+    generatedAt: 1,
+    root: '/repo',
+    source: {
+      title: 'Skip collapsed files in keyboard navigation',
+      type: 'pull-request',
+      provider: 'github',
+      url: 'https://github.com/example/repo/pull/1',
+    },
+  });
+
+const longAfter = Array.from(
+  { length: 20 },
+  (_, index) => `Step ${index + 1} of the new traversal skips collapsed files.`,
+).join(' ');
+
+const responseWithOverview = (after: string) => ({
+  ...baseInput(),
+  designOverview: {
+    after,
+    before: 'Navigation could land on collapsed files.',
+    goal: 'Keep keyboard traversal predictable.',
+    goalSource: 'stated',
+    implementation: [],
+  },
+});
+
+test('asks for overview fields within word budgets', () => {
+  const prompt = buildNarrativeWalkthroughPrompt(overviewState(), null, 'Codex');
+
+  expect(prompt).toContain('background at most 70 words, goal 40, before 55, after 80');
+});
+
+test('rewrites an overview field that is too long with a small model instead of cutting it', async () => {
+  const calls: Array<{ options: any; prompt: string; schema: any }> = [];
+  const result = await readNarrativeWalkthrough(
+    overviewState(),
+    {
+      ...getAgent('opencode'),
+      run: async (_root, prompt, schema, _outputName, _timeoutMessage, options) => {
+        calls.push({ options, prompt, schema });
+        return calls.length === 1
+          ? responseWithOverview(longAfter)
+          : { after: 'The new traversal skips collapsed files at every step.' };
+      },
+    },
+    { model: 'github-copilot/gemini-4-neon', onProgress: () => {} },
+    null,
+  );
+
+  expect(calls).toHaveLength(2);
+  expect(calls[1].schema.required).toEqual(['after']);
+  expect(calls[1].prompt).toContain('Pull request: Skip collapsed files in keyboard navigation');
+  expect(calls[1].prompt).toContain(`at most 80 words:\n${longAfter}`);
+  expect(calls[1].options).toEqual({
+    fallbackModel: 'github-copilot/gemini-4-neon',
+    model: 'github-copilot/claude-haiku-5.5',
+    timeoutMs: 60_000,
+  });
+  expect(result).toMatchObject({
+    status: 'ready',
+    walkthrough: {
+      designOverview: {
+        after: 'The new traversal skips collapsed files at every step.',
+        before: 'Navigation could land on collapsed files.',
+      },
+    },
+  });
+});
+
+test('ends a long overview field at a sentence when the rewrite fails', async () => {
+  let runs = 0;
+  const result = await readNarrativeWalkthrough(
+    overviewState(),
+    {
+      ...getAgent('claude'),
+      run: async () => {
+        runs += 1;
+        if (runs > 1) {
+          throw new Error('Claude Code timed out.');
+        }
+        return responseWithOverview(longAfter);
+      },
+    },
+    {},
+    null,
+  );
+
+  expect(runs).toBe(2);
+  const after = result.status === 'ready' ? result.walkthrough.designOverview?.after : '';
+  expect(after?.length).toBeLessThanOrEqual(680);
+  expect(after).toMatch(/collapsed files\.$/);
+  expect(after).not.toContain('[truncated]');
+});
+
+test('does not run the rewrite when the overview already fits', async () => {
+  let runs = 0;
+  await readNarrativeWalkthrough(
+    overviewState(),
+    {
+      ...getAgent('codex'),
+      run: async () => {
+        runs += 1;
+        return responseWithOverview('Traversal skips collapsed files.');
+      },
+    },
+    {},
+    null,
+  );
+
+  expect(runs).toBe(1);
+});
+
 test('scales walkthrough timeouts passed to the agent', async () => {
   const createState = (count: number) =>
     repositoryState({
