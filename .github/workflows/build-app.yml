@@ -50,12 +50,12 @@ jobs:
           # No signing identity is configured for CI; release zips are unsigned.
           CODOPHON_UNSIGNED_BUILD: '1'
           ELECTRON_CACHE: ${{ runner.temp }}/electron-cache
-        run: pnpm make:mac
+        run: pnpm make
 
       - uses: actions/upload-artifact@v7
         with:
           name: codophon-darwin-arm64
-          path: out/make/zip/darwin/arm64/*.zip
+          path: out/make/*.zip
           if-no-files-found: error
 
   build-windows:
@@ -101,9 +101,7 @@ jobs:
         shell: bash
         env:
           ELECTRON_CACHE: ${{ runner.temp }}/electron-cache
-        run: |
-          pnpm exec vp build
-          pnpm exec electron-forge make --platform=win32 --arch=${{ matrix.arch }}
+        run: pnpm make --arch=${{ matrix.arch }}
 
       - name: Verify Windows Runtime and Native Modules
         shell: pwsh
@@ -118,7 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: codophon-win32-${{ matrix.arch }}
-          path: out/make/zip/win32/${{ matrix.arch }}/*.zip
+          path: out/make/*.zip
           if-no-files-found: error
 
   release:
