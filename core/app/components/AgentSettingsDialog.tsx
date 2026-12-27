@@ -13,6 +13,48 @@ import { Button } from './Button.tsx';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Signs in through the Anthropic CLI, or saves an API key, then refreshes the status. */
+function AnthropicSignIn({ onSignedIn }: { onSignedIn: () => void }) {
+  const [apiKey, setApiKey] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const signIn = (key: string) => {
+    setPending(true);
+    setError('');
+    void window.codophon
+      .signInToAnthropic(key)
+      .then(
+        () => {
+          setApiKey('');
+          onSignedIn();
+        },
+        (error_: unknown) => setError(message(error_)),
+      )
+      .finally(() => setPending(false));
+  };
+  return (
+    <>
+      <div className="agent-settings-row">
+        <Button disabled={pending} onClick={() => signIn('')} type="button">
+          Sign in with Anthropic CLI
+        </Button>
+        <input
+          aria-label="Anthropic API key"
+          className="open-review-source-input"
+          onChange={(event) => setApiKey(event.currentTarget.value)}
+          placeholder="Or paste an API key"
+          type="password"
+          value={apiKey}
+        />
+        <Button disabled={pending || !apiKey.trim()} onClick={() => signIn(apiKey)} type="button">
+          Save Key
+        </Button>
+      </div>
+      {error ? <p role="alert">{error}</p> : null}
+    </>
+  );
+}
+
 function ModelPicker({ backend, selected }: { backend: CodophonAgentBackend; selected: string }) {
   const [catalog, setCatalog] = useState<AgentModelCatalog>();
   const [query, setQuery] = useState('');
@@ -23,7 +65,7 @@ function ModelPicker({ backend, selected }: { backend: CodophonAgentBackend; sel
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    void window.codophon.getAgentModelCatalog?.(revision > 0).then(
+    void window.codophon.getAgentModelCatalog?.().then(
       (result) => {
         if (active) {
           setCatalog(result);
@@ -47,17 +89,15 @@ function ModelPicker({ backend, selected }: { backend: CodophonAgentBackend; sel
   const matches = catalog?.models.filter(({ id, label }) =>
     terms.every((term) => `${label} ${id}`.toLowerCase().includes(term)),
   );
-  const selectionUnverified =
-    !loading &&
-    catalog &&
-    backend === 'opencode' &&
-    selected.startsWith('github-copilot/') &&
-    !catalog.models.some(({ id }) => id === selected);
   return (
     <>
       <p className="agent-settings-current-model">
-        {getAgentLabel(backend)} · Configured model: <code>{selected}</code>
+        {getAgentLabel(backend)} · Configured model:{' '}
+        <code>{selected || 'Copilot CLI default'}</code>
       </p>
+      {backend === 'anthropic' ? (
+        <AnthropicSignIn onSignedIn={() => setRevision((value) => value + 1)} />
+      ) : null}
       <div className="agent-settings-row">
         <input
           aria-label="Filter models"
@@ -88,14 +128,7 @@ function ModelPicker({ backend, selected }: { backend: CodophonAgentBackend; sel
       ) : null}
       {catalog ? (
         <>
-          {!loading && (catalog.note || selectionUnverified) ? (
-            <p role="status">
-              {catalog.note}
-              {selectionUnverified
-                ? ' Your current selection was kept but could not be verified.'
-                : ''}
-            </p>
-          ) : null}
+          {!loading && catalog.note ? <p role="status">{catalog.note}</p> : null}
           {matches?.length ? (
             <ul aria-label="Available models" className="agent-model-list">
               {matches.map(({ id, label }) => (

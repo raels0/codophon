@@ -86,31 +86,16 @@ const normalizeMessages = (value: unknown) => {
   return messages.length > 0 ? messages : undefined;
 };
 
-const normalizeWalkthroughContext = (
-  input: unknown,
-  codexSessionId?: string,
-): WalkthroughContext | null => {
+const normalizeWalkthroughContext = (input: unknown): WalkthroughContext | null => {
   if (!input || typeof input !== 'object') {
-    if (!codexSessionId) {
-      return null;
-    }
-
-    return {
-      source: {
-        generatedAt: new Date().toISOString(),
-        threadId: codexSessionId,
-        type: 'codex-session',
-      },
-      version: 1,
-    };
+    return null;
   }
 
   const source =
     'source' in input && input.source && typeof input.source === 'object' ? input.source : {};
   const threadId =
     normalizeString('threadId' in source ? source.threadId : undefined, 160) ||
-    normalizeString('codexSessionId' in input ? input.codexSessionId : undefined, 160) ||
-    codexSessionId;
+    normalizeString('codexSessionId' in input ? input.codexSessionId : undefined, 160);
   const generatedAt =
     normalizeString('generatedAt' in source ? source.generatedAt : undefined, 80) ||
     new Date().toISOString();
@@ -139,62 +124,32 @@ const normalizeWalkthroughContext = (
   ) as unknown as WalkthroughContext;
 };
 
-const readWalkthroughContextFile = (
-  contextPath: string,
-  codexSessionId?: string,
-): WalkthroughContext | null => {
+const readWalkthroughContextFile = (contextPath: string): WalkthroughContext | null => {
   const raw = readFileSync(contextPath, 'utf8');
   if (raw.length > MAX_CONTEXT_FILE_CHARS) {
     throw new Error(`Context file exceeds ${MAX_CONTEXT_FILE_CHARS} characters.`);
   }
 
   const input = JSON.parse(raw);
-  return normalizeWalkthroughContext(input, codexSessionId);
+  return normalizeWalkthroughContext(input);
 };
 
-const readWalkthroughContext = (
-  contextPath?: string,
-  codexSessionId?: string,
-): WalkthroughContext | null => {
+const readWalkthroughContext = (contextPath?: string): WalkthroughContext | null => {
   if (!contextPath) {
-    return normalizeWalkthroughContext(null, codexSessionId);
+    return null;
   }
 
   try {
-    return readWalkthroughContextFile(contextPath, codexSessionId);
+    return readWalkthroughContextFile(contextPath);
   } catch (error) {
-    return normalizeWalkthroughContext(
-      {
-        risks: [
-          `Codophon could not read the supplied Codex walkthrough context: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        ],
-      },
-      codexSessionId,
-    );
+    return normalizeWalkthroughContext({
+      risks: [
+        `Codophon could not read the supplied Codex walkthrough context: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      ],
+    });
   }
 };
 
-const mergeWalkthroughContexts = (
-  providedContext: WalkthroughContext | null | undefined,
-  sessionContext: WalkthroughContext | null | undefined,
-) => {
-  if (!providedContext) {
-    return sessionContext;
-  }
-
-  if (!sessionContext) {
-    return providedContext;
-  }
-
-  return {
-    ...sessionContext,
-    ...providedContext,
-    messages: sessionContext.messages,
-    risks: [...(sessionContext.risks || []), ...(providedContext.risks || [])],
-    source: sessionContext.source,
-  };
-};
-
-export { mergeWalkthroughContexts, readWalkthroughContext };
+export { readWalkthroughContext };

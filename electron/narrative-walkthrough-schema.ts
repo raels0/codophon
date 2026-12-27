@@ -1,8 +1,6 @@
-import { AGENT_BACKENDS } from '../core/config/agents.ts';
 import type { WalkthroughChangeType, WalkthroughIcon, WalkthroughStop } from '../core/types.ts';
 const IMPORTANCES = new Set<WalkthroughStop['importance']>(['critical', 'normal', 'context']);
 const ICONS = new Set<WalkthroughIcon>(['bug', 'wrench', 'path', 'flask', 'beaker', 'doc', 'gear']);
-const AGENTS = new Set(AGENT_BACKENDS);
 
 const CHANGE_TYPES = new Set<WalkthroughChangeType>([
   'fix',
@@ -193,63 +191,7 @@ const narrativeWalkthroughGenerationSchema = {
   type: 'object',
 };
 
-const toArray = (value: unknown): Array<unknown> =>
-  Array.isArray(value) ? value : value == null ? [] : [value];
-
-/**
- * OpenAI structured outputs require every object key to be listed in `required`.
- * Keep Codophon's public schema ergonomic, and derive the stricter response-format
- * schema only for agent calls. Originally optional properties become nullable.
- */
-const strictResponseSchema = (schema: any, optional: boolean = false) => {
-  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
-    return schema;
-  }
-
-  const next = { ...schema };
-  const typeValues = toArray(next.type);
-  const isObject = typeValues.includes('object') || next.properties;
-
-  if (next.properties && typeof next.properties === 'object') {
-    const originalRequired = new Set(Array.isArray(next.required) ? next.required : []);
-    const properties: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(next.properties)) {
-      properties[key] = strictResponseSchema(value, !originalRequired.has(key));
-    }
-    next.properties = properties;
-  }
-
-  if (next.items) {
-    next.items = strictResponseSchema(next.items, false);
-  }
-
-  if (isObject) {
-    next.additionalProperties = false;
-    next.required = Object.keys(next.properties || {});
-  }
-
-  if (optional) {
-    if (Array.isArray(next.enum) && !next.enum.includes(null)) {
-      next.enum = [...next.enum, null];
-    }
-
-    if (next.type) {
-      next.type = [...new Set([...toArray(next.type), 'null'])];
-    } else if (next.const !== undefined) {
-      next.anyOf = [{ const: next.const }, { type: 'null' }];
-      delete next.const;
-    }
-  }
-
-  return next;
-};
-
-const narrativeWalkthroughResponseSchema = strictResponseSchema(
-  narrativeWalkthroughGenerationSchema,
-);
-
 export {
-  AGENTS,
   CHANGE_TYPES,
   ICONS,
   IMPORTANCES,
@@ -257,6 +199,6 @@ export {
   MAX_WALKTHROUGH_CHAPTERS,
   MAX_WALKTHROUGH_STOPS,
   MAX_HUNKS_PER_WALKTHROUGH_GROUP,
-  narrativeWalkthroughResponseSchema,
+  narrativeWalkthroughGenerationSchema,
   narrativeWalkthroughSchema,
 };

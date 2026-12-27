@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import {
-  appendFile,
   chmod,
   mkdir,
   mkdtemp,
@@ -8,11 +7,10 @@ import {
   readFile,
   realpath,
   symlink,
-  truncate,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 import {
@@ -23,7 +21,6 @@ import {
 } from '../../bin/arguments.js';
 import { decodeLaunchRequest } from '../../electron/main/launch-request.ts';
 import { copySharedRuntimeModules } from '../../scripts/package-app.ts';
-import { createFakeCommandLogger } from './helpers/cli.ts';
 import { removeGitTestDirectory } from './helpers/git.ts';
 import { getGitTestEnvironment } from './helpers/git.ts';
 import {
@@ -249,17 +246,8 @@ test('parseArguments treats GitHub PR branch markers as review sources', () => {
   });
 });
 
-test('parseArguments recognizes Codex walkthrough seed options', () => {
-  expect(
-    parseArguments([
-      '-w',
-      '--codex-session',
-      '019e5e57-e7d6-7392-9ad1-ad959319d2fb',
-      '--walkthrough-context',
-      'seed.json',
-    ]),
-  ).toEqual({
-    agentSessions: [{ agent: 'codex', id: '019e5e57-e7d6-7392-9ad1-ad959319d2fb' }],
+test('parseArguments recognizes walkthrough seed context', () => {
+  expect(parseArguments(['-w', '--walkthrough-context', 'seed.json'])).toEqual({
     commitRef: null,
     help: false,
     pullRequestNumber: null,
@@ -283,41 +271,16 @@ test('parseArguments recognizes the walkthrough guide flag', () => {
   expect(parseArguments([])).not.toHaveProperty('walkthroughGuide');
 });
 
-test('parseArguments recognizes Claude walkthrough seed options and the agent override', () => {
-  expect(
-    parseArguments([
-      '-w',
-      '--agent',
-      'claude',
-      '--claude-session',
-      '019e5e57-e7d6-7392-9ad1-ad959319d2fb',
-    ]),
-  ).toMatchObject({
-    agentBackend: 'claude',
-    agentSessions: [{ agent: 'claude', id: '019e5e57-e7d6-7392-9ad1-ad959319d2fb' }],
+test('parseArguments recognizes the provider override', () => {
+  expect(parseArguments(['-w', '--agent', 'copilot'])).toMatchObject({
+    agentBackend: 'copilot',
     walkthrough: true,
   });
 });
 
-test('parseArguments recognizes the OpenCode agent override', () => {
-  expect(
-    parseArguments([
-      '-w',
-      '--agent',
-      'opencode',
-      '--opencode-session',
-      'ses_121b4816bffebMr9YE52O4870p',
-    ]),
-  ).toMatchObject({
-    agentBackend: 'opencode',
-    agentSessions: [{ agent: 'opencode', id: 'ses_121b4816bffebMr9YE52O4870p' }],
-    walkthrough: true,
-  });
-});
-
-test('parseArguments ignores unknown agent backends', () => {
-  const result = parseArguments(['--agent', 'gpt']) as { agentBackend?: string };
-  expect(result.agentBackend).toBeUndefined();
+test('parseArguments reads the earlier claude agent and rejects unknown ones', () => {
+  expect(parseArguments(['--agent', 'claude'])).toMatchObject({ agentBackend: 'anthropic' });
+  expect(() => parseArguments(['--agent', 'opencode'])).toThrow('--agent must be');
 });
 
 test('parseArguments treats hash-prefixed PR marker values as review sources', () => {
@@ -506,229 +469,6 @@ for (const executableName of ['codophon.exe', 'codophon']) {
   });
 }
 
-test('Codex skill launcher uses the session cwd as the repository target', async () => {
-  await using logger = await createFakeCommandLogger('codophon-skill-launcher-', 'codophon');
-  const home = join(logger.directory, 'home');
-  const repositoryPath = join(logger.directory, 'repo');
-  const sessionDirectory = join(home, '.codex', 'sessions', '2026', '05', '25');
-  const sessionId = '019e5e57-e7d6-7392-9ad1-ad959319d2fb';
-  const sessionPath = join(sessionDirectory, `rollout-${sessionId}.jsonl`);
-  const walkthroughFile = join(logger.directory, 'walkthrough.json');
-
-  await mkdir(repositoryPath, { recursive: true });
-  await mkdir(sessionDirectory, { recursive: true });
-  await writeFile(walkthroughFile, '{}');
-  await writeFile(sessionPath, '');
-  await truncate(sessionPath, 17 * 1024 * 1024);
-  await appendFile(
-    sessionPath,
-    `\n${JSON.stringify({
-      payload: { cwd: repositoryPath },
-      type: 'turn_context',
-    })}\n`,
-  );
-
-  await execFileAsync(
-    process.execPath,
-    [resolve('skills/codophon/scripts/open-codophon.mjs'), '--file', walkthroughFile, 'HEAD'],
-    {
-      cwd: resolve('skills/codophon'),
-      env: {
-        ...logger.env,
-        CODEX_HOME: join(home, '.codex'),
-        CODEX_THREAD_ID: sessionId,
-        CODOPHON_COMMAND: logger.commandPath,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'codex',
-    '--walkthrough-file',
-    walkthroughFile,
-    '--codex-session',
-    sessionId,
-    'HEAD',
-    repositoryPath,
-  ]);
-});
-
-test('skill launcher identifies the agent from its install path and falls back to the source repo', async () => {
-  await using logger = await createFakeCommandLogger('codophon-skill-launcher-', 'codophon');
-  const walkthroughFile = join(logger.directory, 'walkthrough.json');
-  const installedSkill = join(logger.directory, 'home', '.codex', 'skills', 'codophon');
-
-  await writeFile(walkthroughFile, '{}');
-  await mkdir(dirname(installedSkill), { recursive: true });
-  await symlink(resolve('skills/codophon'), installedSkill, 'dir');
-
-  await execFileAsync(
-    process.execPath,
-    [join(installedSkill, 'scripts/open-codophon.mjs'), '--file', walkthroughFile],
-    {
-      cwd: resolve('skills/codophon'),
-      env: {
-        ...logger.env,
-        CODEX_HOME: join(logger.directory, 'home', '.codex'),
-        CODEX_THREAD_ID: '',
-        CODOPHON_COMMAND: logger.commandPath,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'codex',
-    '--walkthrough-file',
-    walkthroughFile,
-    resolve('.'),
-  ]);
-});
-
-test('Codex skill launcher does not override explicit repository targets', async () => {
-  await using logger = await createFakeCommandLogger('codophon-skill-launcher-', 'codophon');
-  const sessionRepositoryPath = join(logger.directory, 'session-repo');
-  const explicitRepositoryPath = join(logger.directory, 'explicit-repo');
-  const walkthroughFile = join(logger.directory, 'walkthrough.json');
-
-  await mkdir(sessionRepositoryPath, { recursive: true });
-  await mkdir(explicitRepositoryPath, { recursive: true });
-  await writeFile(walkthroughFile, '{}');
-
-  await execFileAsync(
-    process.execPath,
-    [
-      resolve('skills/codophon/scripts/open-codophon.mjs'),
-      '--agent',
-      'codex',
-      '--file',
-      walkthroughFile,
-      explicitRepositoryPath,
-    ],
-    {
-      cwd: resolve('skills/codophon'),
-      env: {
-        ...logger.env,
-        CODEX_SESSION_CWD: sessionRepositoryPath,
-        CODEX_THREAD_ID: '',
-        CODOPHON_COMMAND: logger.commandPath,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'codex',
-    '--walkthrough-file',
-    walkthroughFile,
-    explicitRepositoryPath,
-  ]);
-});
-
-test('Claude skill launcher uses the session cwd and forwards --agent claude', async () => {
-  await using logger = await createFakeCommandLogger('codophon-claude-launcher-', 'codophon');
-  const home = join(logger.directory, 'home');
-  const repositoryPath = join(logger.directory, 'repo');
-  const sessionId = '019e5e57-e7d6-7392-9ad1-ad959319d2fb';
-  const projectDirectory = join(home, '.claude', 'projects', '-tmp-repo');
-  const sessionPath = join(projectDirectory, `${sessionId}.jsonl`);
-  const walkthroughFile = join(logger.directory, 'walkthrough.json');
-
-  await mkdir(repositoryPath, { recursive: true });
-  await mkdir(projectDirectory, { recursive: true });
-  await writeFile(walkthroughFile, '{}');
-  await writeFile(sessionPath, '');
-  await truncate(sessionPath, 17 * 1024 * 1024);
-  await appendFile(sessionPath, `\n${JSON.stringify({ cwd: repositoryPath })}\n`);
-
-  await execFileAsync(
-    process.execPath,
-    [resolve('skills/codophon/scripts/open-codophon.mjs'), '--file', walkthroughFile, 'HEAD'],
-    {
-      cwd: resolve('skills/codophon'),
-      env: {
-        ...logger.env,
-        CLAUDE_CONFIG_DIR: join(home, '.claude'),
-        CLAUDE_SESSION_ID: sessionId,
-        CODOPHON_COMMAND: logger.commandPath,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'claude',
-    '--walkthrough-file',
-    walkthroughFile,
-    '--claude-session',
-    sessionId,
-    'HEAD',
-    repositoryPath,
-  ]);
-});
-
-test('OpenCode skill launcher links the project session from a repository subdirectory', async () => {
-  await using logger = await createFakeCommandLogger('codophon-opencode-launcher-', 'codophon');
-  const repositoryPath = join(logger.directory, 'repo');
-  const workingDirectory = join(repositoryPath, 'nested');
-  const walkthroughFile = join(logger.directory, 'walkthrough.json');
-  const homePath = join(logger.directory, 'home');
-  const openCodePath = join(homePath, '.opencode', 'bin', 'opencode');
-  const sessionId = 'ses_121b4816bffebMr9YE52O4870p';
-
-  await mkdir(workingDirectory, { recursive: true });
-  await mkdir(join(homePath, '.opencode', 'bin'), { recursive: true });
-  const realRepositoryPath = await realpath(repositoryPath);
-  const realWorkingDirectory = await realpath(workingDirectory);
-  await writeFile(walkthroughFile, '{}');
-  await writeFile(
-    openCodePath,
-    `#!/bin/sh
-printf '[{"id":"${sessionId}","directory":"%s"}]\\n' "$OPENCODE_SESSION_DIRECTORY"
-`,
-  );
-  await chmod(openCodePath, 0o755);
-
-  await execFileAsync(
-    process.execPath,
-    [
-      resolve('skills/codophon/scripts/open-codophon.mjs'),
-      '--agent',
-      'opencode',
-      '--file',
-      walkthroughFile,
-      'HEAD',
-    ],
-    {
-      cwd: workingDirectory,
-      env: {
-        ...logger.env,
-        CODOPHON_COMMAND: logger.commandPath,
-        HOME: homePath,
-        OPENCODE_SESSION_DIRECTORY: realRepositoryPath,
-        PATH: logger.directory,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'opencode',
-    '--walkthrough-file',
-    walkthroughFile,
-    '--opencode-session',
-    sessionId,
-    'HEAD',
-    realWorkingDirectory,
-  ]);
-});
-
 test('parseArguments recognizes --help and -h flags', () => {
   expect(parseArguments(['--help']).help).toBe(true);
   expect(parseArguments(['-h']).help).toBe(true);
@@ -752,8 +492,7 @@ test('formatHelpText includes version and all flags', () => {
   expect(text).toContain('--help');
   expect(text).toContain('--version');
   expect(text).toContain('--commit');
-  expect(text).toContain('--codex-session');
-  expect(text).toContain('--opencode-session');
+  expect(text).toContain('--agent');
   expect(text).not.toContain('--plan');
   expect(text).not.toContain('--share');
   expect(text).toContain('--walkthrough');
@@ -787,8 +526,7 @@ test('codophon-app prints help text and exits 0', async () => {
   expect(stdout).toContain('codophon v');
   expect(stdout).toContain('Usage:');
   expect(stdout).toContain('--help');
-  expect(stdout).toContain('--opencode-session <id>');
-  expect(stdout).not.toContain('--agent <codex|claude|opencode>Override');
+  expect(stdout).toContain('--agent <anthropic|copilot>');
   expect(stdout).toContain('\u001b[1;34mUsage:\u001b[0m');
   expect(stdout).toContain('\u001b[90mShow this help message and exit.\u001b[0m');
 });

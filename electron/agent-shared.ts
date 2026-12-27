@@ -1,7 +1,7 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
-// Backend-neutral helpers shared by the Codex and Claude Code agent backends.
+// Provider-neutral helpers for the agent and the CLIs Codophon runs.
 
 const oneLine = (value: unknown, fallback: string = '') =>
   (typeof value === 'string' ? value : fallback).replace(/\s+/g, ' ').trim();
@@ -20,134 +20,35 @@ const cleanText = (value: unknown, fallback: string = '') =>
 const normalizeEnum = <T>(value: unknown, allowed: ReadonlySet<T>, fallback: T) =>
   allowed.has(value as T) ? (value as T) : fallback;
 
-/**
- * Walk `text` and return the first balanced JSON object or array, or `null`
- * if none is found.
- */
-const extractFirstJson = (text: string): string | null => {
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch !== '{' && ch !== '[') continue;
-    const open = ch;
-    const close = ch === '{' ? '}' : ']';
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-    for (let j = i; j < text.length; j += 1) {
-      const c = text[j];
-      if (inString) {
-        if (escape) {
-          escape = false;
-        } else if (c === '\\') {
-          escape = true;
-        } else if (c === '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (c === '"') {
-        inString = true;
-        continue;
-      }
-      if (c === open) depth += 1;
-      else if (c === close) {
-        depth -= 1;
-        if (depth === 0) {
-          return text.slice(i, j + 1);
-        }
-      }
-    }
-  }
-  return null;
-};
-
 const schemaRequiredFields = (schema: unknown): ReadonlyArray<string> => {
-  if (!schema || typeof schema !== 'object') return [];
-  const required = (schema as any).required;
-  if (!Array.isArray(required)) return [];
-  return required.filter((field) => typeof field === 'string');
-};
-
-const hasAllRequiredFields = (parsed: unknown, required: ReadonlyArray<string>): boolean => {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-  for (const field of required) {
-    if (!(field in parsed)) return false;
-  }
-  return true;
-};
-
-const coerceResultToSchema = (parsed: unknown, schema: unknown): unknown => {
-  const required = schemaRequiredFields(schema);
-  if (!required.length || hasAllRequiredFields(parsed, required)) return parsed;
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
-
-  const next: Record<string, unknown> = { ...(parsed as object) };
-  const aliases = [
-    ['reply', 'text'],
-    ['reply', 'response'],
-    ['reply', 'answer'],
-    ['reply', 'message'],
-    ['reply', 'body'],
-  ];
-  for (const [target, alias] of aliases) {
-    if (required.includes(target) && !(target in next) && alias in next) {
-      next[target] = next[alias];
-    }
-  }
-  return hasAllRequiredFields(next, required) ? next : parsed;
+  const required = (schema as { required?: unknown } | null)?.required;
+  return Array.isArray(required) ? required.filter((field) => typeof field === 'string') : [];
 };
 
 const buildSchemaReminder = (schema: unknown): string => {
   const required = schemaRequiredFields(schema);
-  if (!schema || typeof schema !== 'object') return '';
   const requiredInstruction = required.length
     ? ` It must include the field${required.length === 1 ? '' : 's'} ${required
         .map((field) => `\`${field}\``)
         .join(', ')}.`
     : '';
-  return `\n\nYour final reply must be a single JSON object.${requiredInstruction} Do not include any prose outside the JSON. Follow this JSON Schema exactly:\n${JSON.stringify(schema)}`;
+  return `\n\nYour final answer must be a single JSON object.${requiredInstruction} Do not include any prose outside the JSON. Follow this JSON Schema exactly:\n${JSON.stringify(schema)}`;
 };
 
-const normalizeStructuredOutput = (output: string, schema: unknown, agentLabel: string): string => {
-  const text = output.trim();
-  const serialize = (value: unknown) => JSON.stringify(coerceResultToSchema(value, schema));
-
+/** The JSON object a final answer consists of, bare or fenced; each caller checks its fields. */
+const readJsonAnswer = (answer: string): unknown => {
+  // Only a fence around the whole answer; strings inside the JSON can contain fences too.
+  const text = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(answer.trim())?.[1] ?? answer;
+  let value;
   try {
-    return serialize(JSON.parse(text));
-  } catch {}
-
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced) {
-    try {
-      return serialize(JSON.parse(fenced[1].trim()));
-    } catch {}
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`The answer is not valid JSON: ${(error as Error).message}.`);
   }
-
-  const balanced = extractFirstJson(text);
-  if (balanced) {
-    try {
-      return serialize(JSON.parse(balanced));
-    } catch {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('The answer must be a single JSON object.');
   }
-
-  if (text) {
-    return JSON.stringify({ text });
-  }
-
-  throw new Error(`${agentLabel} did not produce a final answer.`);
-};
-
-const parseJSONMessage = (message: string): unknown => {
-  try {
-    return JSON.parse(message);
-  } catch {
-    const match = message.match(/\{[\s\S]*\}/);
-    if (!match) {
-      throw new Error('The agent did not return JSON.');
-    }
-
-    return JSON.parse(match[0]);
-  }
+  return value;
 };
 
 const isExecutableFile = (path: string) => {
@@ -167,8 +68,7 @@ const getExecutableNames = (command: string) => {
   return [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
 };
 
-const findExecutableOnPath = (command: string) => {
-  const path = process.env.PATH;
+const findExecutableOnPath = (command: string, path = process.env.PATH) => {
   if (!path) {
     return null;
   }
@@ -195,8 +95,7 @@ export {
   findExecutableOnPath,
   isExecutableFile,
   normalizeEnum,
-  normalizeStructuredOutput,
   oneLine,
-  parseJSONMessage,
+  readJsonAnswer,
   truncate,
 };

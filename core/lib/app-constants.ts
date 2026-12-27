@@ -1,6 +1,6 @@
 import { AGENT_LABELS } from '../config/agents.ts';
 import type { CodophonAgentBackend } from '../config/types.ts';
-import type { AgentSkillStatus, CodophonLaunchOptions, TerminalHelperStatus } from '../types.ts';
+import type { CodophonLaunchOptions, TerminalHelperStatus } from '../types.ts';
 
 export const HISTORY_PAGE_SIZE = 30;
 
@@ -9,13 +9,8 @@ export const defaultLaunchOptions: CodophonLaunchOptions = {
   walkthrough: false,
 };
 
-export const defaultAgentSkillStatus: AgentSkillStatus = {
-  installed: false,
-  path: '',
-};
-
 export const getAgentLabel = (backend: CodophonAgentBackend): string =>
-  AGENT_LABELS[backend] ?? AGENT_LABELS.codex;
+  AGENT_LABELS[backend] ?? AGENT_LABELS.anthropic;
 
 export const defaultTerminalHelperStatus: TerminalHelperStatus = {
   command: 'codophon',

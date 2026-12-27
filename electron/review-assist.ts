@@ -10,80 +10,27 @@ const instructions = readFileSync(
   join(import.meta.dirname, 'prompts', 'review-assistant.md'),
   'utf8',
 );
-const MAX_READ_ROUNDS = 3;
 const views = new Set(['files', 'changes', 'before', 'after']);
-const reviewAssistantSchema = {
-  additionalProperties: false,
-  properties: {
-    reply: { type: 'string' },
-    requests: {
-      items: {
-        additionalProperties: false,
-        properties: {
-          path: { type: 'string' },
-          search: { type: 'string' },
-          startLine: { minimum: 1, type: 'integer' },
-          view: { enum: [...views], type: 'string' },
-        },
-        required: ['path', 'search', 'startLine', 'view'],
-        type: 'object',
-      },
-      maxItems: 6,
-      type: 'array',
-    },
-    version: { const: 1, type: 'number' },
-  },
-  required: ['version', 'reply', 'requests'],
-  type: 'object',
-};
 
-// The shared parser wraps output that is not JSON as `{ text }`. Models sometimes answer a plain
-// question in Markdown; that is still the answer, unlike a damaged attempt at the JSON format.
-const readPlainReply = (input: unknown) => {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const keys = Object.keys(input);
-  const text = keys.length === 1 && keys[0] === 'text' ? (input as { text: unknown }).text : null;
-  if (typeof text !== 'string' || !text.trim()) return null;
-  const damagedJson =
-    /^\s*(?:```(?:json)?\s*)?\{/.test(text) && /"(?:reply|requests|version)"\s*:/.test(text);
-  return damagedJson ? null : text;
-};
-
-const readResponse = (input: unknown): { reply: string; requests: ContextRead[] } => {
-  const plain = readPlainReply(input);
-  if (plain !== null) return { reply: plain.replace(/\n{3,}/g, '\n\n').trim(), requests: [] };
-  if (
-    !input ||
-    typeof input !== 'object' ||
-    !('reply' in input) ||
-    typeof input.reply !== 'string' ||
-    !('version' in input) ||
-    input.version !== 1
-  ) {
-    throw new Error(
-      'The assistant’s response was not in a form Codophon could read, so no answer was shown. Ask again.',
-    );
+/** A `COMMAND:` is one read in the shape the instructions describe. */
+const parseRead = (command: string): ContextRead => {
+  let read;
+  try {
+    read = JSON.parse(command);
+  } catch {
+    throw new Error('A command must be one read written as a JSON object.');
   }
-  // A model that has finished answering sometimes leaves out the empty `requests` list.
-  const requests = 'requests' in input && input.requests != null ? input.requests : [];
   if (
-    !Array.isArray(requests) ||
-    requests.length > 6 ||
-    requests.some(
-      (read) =>
-        !read ||
-        typeof read !== 'object' ||
-        typeof read.path !== 'string' ||
-        typeof read.search !== 'string' ||
-        read.search.length > 2000 ||
-        !Number.isSafeInteger(read.startLine) ||
-        read.startLine < 1 ||
-        !views.has(read.view),
-    )
+    typeof read?.path !== 'string' ||
+    typeof read.search !== 'string' ||
+    read.search.length > 2000 ||
+    !Number.isSafeInteger(read.startLine) ||
+    read.startLine < 1 ||
+    !views.has(read.view)
   ) {
-    throw new Error('The assistant returned an invalid request for review context. Ask again.');
+    throw new Error('A read needs `view`, `path`, `startLine` and `search`, as described.');
   }
-  return { reply: input.reply.replace(/\n{3,}/g, '\n\n').trim(), requests };
+  return read;
 };
 
 const readReviewAssistantReply = async (
@@ -154,48 +101,33 @@ const readReviewAssistantReply = async (
     ]
       .filter(Boolean)
       .join('\n\n');
-    let material = `${overview}\n\n${context.material}`;
-    const deadline = Date.now() + (agentOptions?.timeoutMs || agent.defaultTimeoutMs || 300_000);
-    for (let round = 0; round <= MAX_READ_ROUNDS; round += 1) {
-      const timeoutMs = deadline - Date.now();
-      if (timeoutMs <= 0)
-        throw new Error('The review answer timed out while reading additional context. Ask again.');
-      if (round === MAX_READ_ROUNDS)
-        context.warn('This answer has reached the limit for additional context reads.');
-      const limits = context.summary().warnings;
-      const values = {
-        AGENT_NAME: agent.label,
-        ASK_GUIDANCE: getAgentPrompt('ask', prompts),
-        REVIEW_MATERIAL: `${material}\n\n# Context limits\n${limits.length ? limits.map((warning) => `- ${warning}`).join('\n') : 'All changed files and their text changes are included.'}${round === MAX_READ_ROUNDS ? '\nNo further reads are available. Answer using the supplied material and explain any remaining gaps.' : ''}`,
-      };
-      const prompt = instructions.replace(
+    const values = {
+      AGENT_NAME: agent.label,
+      ASK_GUIDANCE: getAgentPrompt('ask', prompts),
+      REVIEW_MATERIAL: `${overview}\n\n${context.material}\n\n# Context limits\n${
+        context
+          .summary()
+          .warnings.map((warning) => `- ${warning}`)
+          .join('\n') || 'All changed files and their text changes are included.'
+      }`,
+    };
+    const reviewContext = context;
+    const reply = await agent.run<string>(
+      instructions.replace(
         /{{(AGENT_NAME|ASK_GUIDANCE|REVIEW_MATERIAL)}}/g,
         (_placeholder, key) => values[key as keyof typeof values],
-      );
-      const response = readResponse(
-        await agent.run(
-          state.root,
-          prompt,
-          reviewAssistantSchema,
-          'review-assistant.json',
-          `${agent.label} review reply timed out.`,
-          { ...agentOptions, timeoutMs },
-        ),
-      );
-      if (response.requests.length === 0) {
-        if (!response.reply) throw new Error('The assistant returned an empty answer. Ask again.');
-        return { context: context.summary(), reply: response.reply, status: 'ready' };
-      }
-      if (round === MAX_READ_ROUNDS) {
-        throw new Error(
-          'The assistant needs more context than this answer can include. Ask a narrower question.',
-        );
-      }
-      const additions = [];
-      for (const read of response.requests) additions.push(await context.read(read));
-      material += `\n\n# Additional review material\n${additions.join('\n\n')}`;
-    }
-    throw new Error('The assistant could not finish this answer.');
+      ),
+      {
+        ...agentOptions,
+        commands: async (command) => reviewContext.read(parseRead(command)),
+        timeoutMessage: `${agent.label} review reply timed out.`,
+      },
+    );
+    return {
+      context: context.summary(),
+      reply: reply.replace(/\n{3,}/g, '\n\n').trim(),
+      status: 'ready',
+    };
   } catch (error) {
     return {
       ...(context ? { context: context.summary() } : {}),

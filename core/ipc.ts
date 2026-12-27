@@ -10,7 +10,6 @@ import type {
   SettingsPatch,
 } from './config/types.ts';
 import type {
-  AgentSkillStatus,
   CodophonLaunchOptions,
   CodophonMarkdownDocument,
   CodophonUpdateStatus,
@@ -54,9 +53,8 @@ export type Invoke = {
   createWalkthroughCommit: (request: WalkthroughCommitRequest) => Promise<WalkthroughCommitResult>;
   dismissUpdate: () => Promise<CodophonUpdateStatus>;
   findDefinitions: (request: DefinitionSearchRequest) => Promise<DefinitionSearchResult>;
-  getAgentModelCatalog: (refresh?: boolean) => Promise<AgentModelCatalog>;
+  getAgentModelCatalog: () => Promise<AgentModelCatalog>;
   getAgentPrompts: () => Promise<Array<AgentPromptModule>>;
-  getAgentSkillStatus: () => Promise<AgentSkillStatus>;
   getConfig: () => Promise<CodophonConfig>;
   getDiffImageContent: (request: DiffImageContentRequest) => Promise<DiffImageContentResult>;
   getDiffSectionContent: (request: DiffSectionContentRequest) => Promise<DiffSection>;
@@ -81,7 +79,6 @@ export type Invoke = {
   ) => Promise<Array<ReviewBriefPostedComment>>;
   getTerminalHelperStatus: () => Promise<TerminalHelperStatus>;
   getUpdateStatus: () => Promise<CodophonUpdateStatus>;
-  installAgentSkill: () => Promise<AgentSkillStatus>;
   installTerminalHelper: () => Promise<TerminalHelperStatus>;
   /** Restarts into a downloaded update, retries a failed download, or opens the release page. */
   installUpdate: () => Promise<CodophonUpdateStatus>;
@@ -99,6 +96,8 @@ export type Invoke = {
   selectAgentModel: (agent: CodophonAgentBackend, model: string) => Promise<void>;
   setAgentPrompt: (id: AgentPromptId, text: string | null) => Promise<AgentPromptOverrides>;
   setPullRequestFileViewed: (request: SetPullRequestFileViewedRequest) => Promise<void>;
+  /** Saves an Anthropic API key, or with an empty one, signs in through the Anthropic CLI. */
+  signInToAnthropic: (apiKey: string) => Promise<void>;
   submitPullRequestComment: (
     request: SubmitPullRequestCommentRequest,
   ) => Promise<PullRequestExistingReviewComment>;

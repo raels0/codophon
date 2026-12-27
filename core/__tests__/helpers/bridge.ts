@@ -23,10 +23,6 @@ export const createFakeBridge = (
   })),
   getAgentModelCatalog: vi.fn(async () => ({ models: [] })),
   getAgentPrompts: vi.fn(async () => []),
-  getAgentSkillStatus: vi.fn(async () => ({
-    installed: true,
-    path: '/Users/reviewer/.codex/skills/codophon',
-  })),
   getConfig: vi.fn(async () => createDefaultConfig()),
   getDiffImageContent: vi.fn(async () => ({
     reason: 'Unavailable in tests.',
@@ -76,10 +72,6 @@ export const createFakeBridge = (
   getUpdateStatus: vi.fn(async () => ({
     currentVersion: '1.9.2',
   })),
-  installAgentSkill: vi.fn(async () => ({
-    installed: true,
-    path: '/Users/reviewer/.codex/skills/codophon',
-  })),
   installTerminalHelper: vi.fn(async () => ({
     command: 'codophon',
     installed: true,
@@ -124,6 +116,7 @@ export const createFakeBridge = (
   selectAgentModel: vi.fn(async () => {}),
   setAgentPrompt: vi.fn(async () => ({})),
   setPullRequestFileViewed: vi.fn(async () => {}),
+  signInToAnthropic: vi.fn(async () => {}),
   submitPullRequestComment: vi.fn(async () => {
     throw new Error('Unexpected pull request comment submit.');
   }),

@@ -32,8 +32,8 @@ const readElectronConfigText = (text: string) => {
 
 test('each config has independent defaults', () => {
   const config = createDefaultConfig();
-  config.settings.agents.codex.model = 'custom';
-  expect(createElectronDefaultConfig().settings.agents.codex.model).toBe('gpt-5.6-terra');
+  config.settings.agents.anthropic.model = 'custom';
+  expect(createElectronDefaultConfig().settings.agents.anthropic.model).toBe('claude-opus-5-5');
 });
 
 test('prompt overrides persist independently of legacy guidance and can be reset', () => {
@@ -132,24 +132,40 @@ test('electron config normalizes sidebar position', () => {
   ).toBe('left');
 });
 
-test('old configurations retain automatic reasoning and custom values survive save and reload', async () => {
-  expect(readElectronConfig({}).settings.agents.codex.reasoningEffort).toBe('');
-  expect(
-    readElectronConfig({ settings: { openAIReasoningEffort: 42 } }).settings.agents.codex
-      .reasoningEffort,
-  ).toBe('');
+const migrate = (agentBackend: string, agents: object) =>
+  readElectronConfig({ settings: { agentBackend, agents } }).settings;
+
+test('configs from the agent CLIs move to the provider and model they used', () => {
+  expect(migrate('claude', { claude: { model: 'claude-haiku-5-5' } })).toMatchObject({
+    agentBackend: 'anthropic',
+    agents: { anthropic: { model: 'claude-haiku-5-5' } },
+  });
+  expect(migrate('claude', { claude: { model: 'haiku' } }).agents.anthropic.model).toBe(
+    'claude-haiku-5-5',
+  );
+  expect(migrate('opencode', { opencode: { model: ' github-copilot/org/gpt-6 ' } })).toMatchObject({
+    agentBackend: 'copilot',
+    agents: { copilot: { model: 'org/gpt-6' } },
+  });
+  // The Copilot model is kept even while another agent was in use.
+  expect(migrate('codex', { opencode: { model: 'github-copilot/gpt-6' } })).toMatchObject({
+    agentBackend: 'anthropic',
+    agents: { copilot: { model: 'gpt-6' } },
+  });
+  expect(migrate('opencode', { opencode: { model: 'anthropic/claude-sonnet-5-5' } })).toMatchObject(
+    {
+      agentBackend: 'anthropic',
+      agents: { anthropic: { model: 'claude-sonnet-5-5' } },
+    },
+  );
+  expect(migrate('constructor', {}).agentBackend).toBe('anthropic');
+});
+
+test('a chosen model survives save and reload', async () => {
   using home = createTemporaryDirectorySync('codophon-model-config.');
   using _environment = createTemporaryEnvironment({ HOME: home.path, USERPROFILE: home.path });
-  const configDirectory = join(home.path, '.codophon');
-  mkdirSync(configDirectory);
-  writeFileSync(
-    join(configDirectory, 'codophon.jsonc'),
-    JSON.stringify({ settings: { openAIModel: 'gpt-6.1-sol', openAIReasoningEffort: ' high ' } }),
-  );
+  mkdirSync(join(home.path, '.codophon'));
   const config = readConfig();
-  expect(config.settings).toMatchObject({
-    agents: { codex: { model: 'gpt-6.1-sol', reasoningEffort: 'high' } },
-  });
   let reloaded: ReturnType<typeof createDefaultConfig> | undefined;
   const stop = watchConfig((next) => {
     reloaded = next;
@@ -158,16 +174,11 @@ test('old configurations retain automatic reasoning and custom values survive sa
     // macOS FSEvents subscribes asynchronously and has no ready signal, so a write made the
     // instant the watcher starts can be missed. Real config edits never race startup like this.
     await new Promise((resolveWait) => setTimeout(resolveWait, 150));
-    config.settings.agents.codex.reasoningEffort = 'ultra';
+    config.settings.agents.anthropic.model = 'claude-sonnet-5-5';
     writeConfig(config);
-    expect(readConfig().settings).toMatchObject({
-      agents: { codex: { model: 'gpt-6.1-sol', reasoningEffort: 'ultra' } },
-    });
+    expect(readConfig().settings.agents.anthropic.model).toBe('claude-sonnet-5-5');
     await vi.waitFor(
-      () =>
-        expect(reloaded?.settings).toMatchObject({
-          agents: { codex: { model: 'gpt-6.1-sol', reasoningEffort: 'ultra' } },
-        }),
+      () => expect(reloaded?.settings.agents.anthropic.model).toBe('claude-sonnet-5-5'),
       { timeout: 5000 },
     );
   } finally {

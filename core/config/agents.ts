@@ -1,27 +1,28 @@
 /**
- * The agent CLIs Codophon can drive, in first-run detection order. Everything that varies by agent
- * (labels, settings keys, error codes, CLI flags) derives from this list.
+ * The model providers Codophon's agent can use. Everything that varies by provider (labels,
+ * settings keys, error codes, CLI flags) derives from this list.
  */
-export const AGENT_BACKENDS = ['codex', 'claude', 'opencode'] as const;
+export const AGENT_BACKENDS = ['anthropic', 'copilot'] as const;
 
 export type AgentBackend = (typeof AGENT_BACKENDS)[number];
 
-/** Reported when an agent's CLI is not installed, e.g. `CLAUDE_NOT_FOUND`. */
+/** Reported when a provider can't be reached, e.g. `COPILOT_NOT_FOUND`. */
 export type AgentNotFoundCode = `${Uppercase<AgentBackend>}_NOT_FOUND`;
 
-export const DEFAULT_AGENT_BACKEND: AgentBackend = 'codex';
+export const DEFAULT_AGENT_BACKEND: AgentBackend = 'anthropic';
 
 export const AGENT_LABELS: Readonly<Record<AgentBackend, string>> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  opencode: 'OpenCode',
+  anthropic: 'Claude',
+  copilot: 'GitHub Copilot',
 };
 
 export const isAgentBackend = (value: unknown): value is AgentBackend =>
   (AGENT_BACKENDS as ReadonlyArray<unknown>).includes(value);
 
+// Earlier versions named the agent CLI; Claude Code always used Anthropic. OpenCode could use
+// any provider, so config.ts reads its provider from the saved model.
 export const normalizeAgentBackend = (value: unknown): AgentBackend =>
-  isAgentBackend(value) ? value : DEFAULT_AGENT_BACKEND;
+  isAgentBackend(value) ? value : value === 'claude' ? 'anthropic' : DEFAULT_AGENT_BACKEND;
 
 export const isAgentNotFoundCode = (code: unknown): code is AgentNotFoundCode =>
   AGENT_BACKENDS.some((agent) => code === `${agent.toUpperCase()}_NOT_FOUND`);

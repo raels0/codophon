@@ -196,18 +196,10 @@ export function WalkthroughOutdatedBanner({
 }
 
 export function FirstRunPanel({
-  agentSkillInstalled,
-  agentSkillInstalling,
-  agentSkillLabel,
   installing,
-  onInstallAgentSkill,
   onInstallTerminalHelper,
 }: {
-  agentSkillInstalled: boolean;
-  agentSkillInstalling: boolean;
-  agentSkillLabel: string;
   installing: boolean;
-  onInstallAgentSkill: () => void;
   onInstallTerminalHelper: () => void;
 }) {
   return (
@@ -225,11 +217,6 @@ export function FirstRunPanel({
         <button disabled={installing} onClick={onInstallTerminalHelper} type="button">
           {installing ? 'Installing...' : 'Install Terminal Helper'}
         </button>
-        {!agentSkillInstalled ? (
-          <button disabled={agentSkillInstalling} onClick={onInstallAgentSkill} type="button">
-            {agentSkillInstalling ? 'Installing...' : `Install ${agentSkillLabel}`}
-          </button>
-        ) : null}
       </div>
     </>
   );
@@ -270,10 +257,9 @@ export function AgentUnavailablePanel({
 }) {
   return (
     <>
-      <strong>{title ?? `${agentLabel} CLI not found`}</strong>
+      <strong>{title ?? `${agentLabel} isn't connected`}</strong>
       <p>
-        {reason ??
-          `Install ${agentLabel} and verify its CLI works in Terminal, then try the walkthrough again.`}
+        {reason ?? `Sign in to ${agentLabel} in Agent Settings, then try the walkthrough again.`}
       </p>
       <div className="empty-panel-actions">
         <button onClick={onShowFiles} type="button">

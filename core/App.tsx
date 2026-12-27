@@ -72,7 +72,6 @@ import { createDefaultConfig } from './config/defaults.ts';
 import { getShortcutLabel } from './config/keymap.ts';
 import type { AgentSettingsSection, CodophonConfig, CodophonSettings } from './config/types.ts';
 import {
-  defaultAgentSkillStatus,
   defaultLaunchOptions,
   defaultTerminalHelperStatus,
   getAgentLabel,
@@ -130,7 +129,6 @@ import {
 } from './lib/source.ts';
 import type {
   ChangedFile,
-  AgentSkillStatus,
   CodophonLaunchOptions,
   CodophonUpdateStatus,
   DefinitionCandidate,
@@ -202,9 +200,6 @@ export default function App({
   const [codophonConfig, setCodophonConfig] = useState<CodophonConfig>(
     initialConfig ?? createDefaultConfig,
   );
-  const [agentSkillInstalling, setAgentSkillInstalling] = useState(false);
-  const [agentSkillStatus, setAgentSkillStatus] =
-    useState<AgentSkillStatus>(defaultAgentSkillStatus);
   const preferences = codophonConfig.settings;
   const [configLoaded, setConfigLoaded] = useState(initialConfig != null);
   const [scrollTarget, setScrollTarget] = useState<ReviewScrollTarget | null>(null);
@@ -588,15 +583,6 @@ export default function App({
         return;
       }
       setLaunchOptions(nextLaunchOptions);
-
-      void window.codophon
-        .getAgentSkillStatus()
-        .catch(() => defaultAgentSkillStatus)
-        .then((status) => {
-          if (!canceled) {
-            setAgentSkillStatus(status);
-          }
-        });
 
       void window.codophon
         .getTerminalHelperStatus()
@@ -1445,19 +1431,6 @@ export default function App({
       });
   }, []);
 
-  const installAgentSkill = useCallback(() => {
-    setAgentSkillInstalling(true);
-    window.codophon
-      .installAgentSkill()
-      .then((status) => setAgentSkillStatus(status))
-      .catch(() => {
-        setAgentSkillStatus(defaultAgentSkillStatus);
-      })
-      .finally(() => {
-        setAgentSkillInstalling(false);
-      });
-  }, []);
-
   const activeAgentBackend = launchOptions.agentBackend ?? codophonConfig.settings.agentBackend;
   const showAgentUnavailablePanel =
     sidebarMode === 'walkthrough' &&
@@ -1478,7 +1451,6 @@ export default function App({
       ),
   );
   const agentLabel = getAgentLabel(activeAgentBackend);
-  const agentSkillLabel = `${agentLabel} Skill`;
   const configuredModel = codophonConfig.settings.agents[activeAgentBackend].model;
   const settingsDialog = agentSettings ? (
     <AgentSettingsDialog
@@ -1508,11 +1480,7 @@ export default function App({
         <div className="empty-panel squircle">
           {showFirstRun ? (
             <FirstRunPanel
-              agentSkillInstalled={agentSkillStatus.installed}
-              agentSkillInstalling={agentSkillInstalling}
-              agentSkillLabel={agentSkillLabel}
               installing={terminalHelperInstalling}
-              onInstallAgentSkill={installAgentSkill}
               onInstallTerminalHelper={installTerminalHelper}
             />
           ) : (

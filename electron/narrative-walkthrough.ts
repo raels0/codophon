@@ -1,6 +1,7 @@
 // Narrative walkthrough generation and normalization trust boundary.
 
 import { createHash } from 'node:crypto';
+import { normalizeAgentBackend } from '../core/config/agents.ts';
 import type { AgentPromptId, AgentPromptOverrides } from '../core/config/types.ts';
 import {
   buildAnchorDisplay,
@@ -33,7 +34,6 @@ import { getAgentPrompt } from './agent-prompts.ts';
 import { cleanText, normalizeEnum, oneLine, truncate } from './agent-shared.ts';
 import type { Agent, AgentOptions, AgentRunner } from './agent.ts';
 import {
-  AGENTS,
   CHANGE_TYPES,
   ICONS,
   IMPORTANCES,
@@ -41,7 +41,7 @@ import {
   MAX_HUNKS_PER_WALKTHROUGH_GROUP,
   MAX_WALKTHROUGH_CHAPTERS,
   MAX_WALKTHROUGH_STOPS,
-  narrativeWalkthroughResponseSchema,
+  narrativeWalkthroughGenerationSchema,
   narrativeWalkthroughSchema,
 } from './narrative-walkthrough-schema.ts';
 
@@ -72,13 +72,6 @@ const CHANGED_LINES_PER_REVIEW_UNIT = 120;
 const MIN_OUTLINE_PATCH_CHARS = 6_000;
 const MAX_OUTLINE_CHARS = 1_800;
 const MAX_OUTLINE_LINE_CHARS = 140;
-const BASE_WALKTHROUGH_TIMEOUT_MS = 90_000;
-const MAX_WALKTHROUGH_TIMEOUT_MS = 300_000;
-const INCLUDED_WALKTHROUGH_FILES = 8;
-const INCLUDED_WALKTHROUGH_HUNKS = 12;
-const TIMEOUT_MS_PER_EXTRA_FILE = 1_000;
-const TIMEOUT_MS_PER_EXTRA_HUNK = 2_000;
-const LARGE_WALKTHROUGH_HUNK_THRESHOLD = 100;
 const WALKTHROUGH_CACHE_KEY_VERSION = 1;
 
 const cleanRich = (value: unknown, fallback: string = '') => {
@@ -588,7 +581,6 @@ const assertWalkthroughHunkIdsResolve = (input: any, files: ReadonlyArray<Change
 const NO_USABLE_STOPS_MESSAGE = 'Narrative walkthrough has no chapters with resolvable stops.';
 const UNUSABLE_WALKTHROUGH_ERROR_NAME = 'UnusableWalkthroughError';
 const MAX_GENERATION_ATTEMPTS = 2;
-const MIN_RETRY_BUDGET_MS = 30_000;
 const MAX_REPORTED_UNKNOWN_HUNK_IDS = 5;
 
 /** The agent answered, but none of its stops can be applied to this diff, so asking again may help. */
@@ -680,7 +672,7 @@ const normalizeNarrativeWalkthrough = (
   );
 
   const result: NarrativeWalkthrough = {
-    agent: normalizeEnum(facts.agent, AGENTS, 'codex'),
+    agent: normalizeAgentBackend(facts.agent),
     chapters,
     ...(designOverview ? { designOverview } : {}),
     focus: cleanText(input.focus, 'Walk through the change.'),
@@ -1031,42 +1023,6 @@ const getWalkthroughSize = (state: RepositoryState) => {
   return { changedLines, fileCount: state.files.length, hunkCount };
 };
 
-/**
- * Use the compatibility model for large default-Codex walkthroughs. Explicit
- * model or effort selections and non-Codex backends keep their configured model.
- */
-const resolveNarrativeWalkthroughModel = (
-  state: RepositoryState,
-  agent: Pick<Agent, 'id' | 'defaultModel' | 'fallbackModel' | 'normalizeModel'>,
-  model: unknown,
-  reasoningEffort?: string,
-) => {
-  const normalizedModel = agent.normalizeModel(model);
-  return agent.id === 'codex' &&
-    normalizedModel === agent.defaultModel &&
-    !reasoningEffort?.trim() &&
-    getWalkthroughSize(state).hunkCount >= LARGE_WALKTHROUGH_HUNK_THRESHOLD
-    ? agent.fallbackModel
-    : normalizedModel;
-};
-
-/**
- * Small walkthroughs retain the normal agent timeout. Larger digests get more
- * time for hunk classification and structured output, capped at five minutes.
- */
-const getNarrativeWalkthroughTimeoutMs = (
-  state: RepositoryState,
-  minimumMs: number = BASE_WALKTHROUGH_TIMEOUT_MS,
-) => {
-  const { fileCount, hunkCount } = getWalkthroughSize(state);
-  const estimatedMs =
-    BASE_WALKTHROUGH_TIMEOUT_MS +
-    Math.max(0, fileCount - INCLUDED_WALKTHROUGH_FILES) * TIMEOUT_MS_PER_EXTRA_FILE +
-    Math.max(0, hunkCount - INCLUDED_WALKTHROUGH_HUNKS) * TIMEOUT_MS_PER_EXTRA_HUNK;
-
-  return Math.min(MAX_WALKTHROUGH_TIMEOUT_MS, Math.max(minimumMs, estimatedMs));
-};
-
 const buildWalkthroughSizingGuidance = (state: RepositoryState) => {
   const { changedLines, fileCount, hunkCount } = getWalkthroughSize(state);
   // A new file is one hunk however long it is, so size the path by changed lines too.
@@ -1117,7 +1073,7 @@ Grouping contract:
 const buildNarrativeWalkthroughRequest = (
   state: RepositoryState,
   context?: WalkthroughContext | null,
-  agentLabel = 'Codex',
+  agentLabel = 'an agent',
   customPrompt?: unknown,
   previousWalkthrough?: NarrativeWalkthrough,
   prompts?: AgentPromptOverrides,
@@ -1128,7 +1084,7 @@ const buildNarrativeWalkthroughRequest = (
     partialEvidence,
     prompt: `You are authoring Codophon's narrative walkthrough JSON.
 
-Return JSON only. Do not inspect the repository or run shell commands; use only the optional conversation context and repository digest below.
+Your final answer is JSON only. Do not inspect the repository or run shell commands; use only the optional conversation context and repository digest below.
 Keep the walkthrough self-contained. Do not include external citations, URLs, images, or clickable diagram links; use local diff hunk IDs for evidence.
 If source.description is present, treat it as author-written PR/MR intent and orientation, not proof of behavior. The changed files, patches, and hunk data remain the source of truth for what changed.
 
@@ -1167,7 +1123,7 @@ ${JSON.stringify(input)}
 const buildNarrativeWalkthroughPrompt = (
   state: RepositoryState,
   context?: WalkthroughContext | null,
-  agentLabel = 'Codex',
+  agentLabel = 'an agent',
   customPrompt?: unknown,
   previousWalkthrough?: NarrativeWalkthrough,
   prompts?: AgentPromptOverrides,
@@ -1192,7 +1148,6 @@ const getNarrativeWalkthroughCacheKey = (
   model: unknown,
   context?: WalkthroughContext | null,
   customPrompt?: unknown,
-  reasoningEffort?: string,
   prompts?: import('../core/config/types.ts').AgentPromptOverrides,
 ) => {
   const prompt = buildNarrativeWalkthroughPrompt(
@@ -1219,12 +1174,9 @@ const getNarrativeWalkthroughCacheKey = (
           })),
         })),
         model: agent.normalizeModel(model),
-        ...(agent.id === 'codex' && reasoningEffort?.trim()
-          ? { reasoningEffort: reasoningEffort.trim() }
-          : {}),
         prompt,
         revisionGuidance: getAgentPrompt('walkthroughRevision', prompts),
-        responseSchema: narrativeWalkthroughResponseSchema,
+        responseSchema: narrativeWalkthroughGenerationSchema,
         version: WALKTHROUGH_CACHE_KEY_VERSION,
       }),
     )
@@ -1241,7 +1193,6 @@ const readNarrativeWalkthrough = async (
   prompts?: AgentPromptOverrides,
 ): Promise<NarrativeWalkthroughResult> => {
   try {
-    const timeoutMs = getNarrativeWalkthroughTimeoutMs(state, agent.defaultTimeoutMs);
     const { fileCount, hunkCount } = getWalkthroughSize(state);
     const { hunkIdByAlias, partialEvidence, prompt } = buildNarrativeWalkthroughRequest(
       state,
@@ -1251,63 +1202,43 @@ const readNarrativeWalkthrough = async (
       previousWalkthrough,
       prompts,
     );
-    const startedAt = Date.now();
-    let retryNote = '';
-    for (let attempt = 1; ; attempt += 1) {
-      agentOptions?.onProgress?.('agent-generation');
-      const response = await agent.run(
-        state.root,
-        `${prompt}${retryNote}`,
-        narrativeWalkthroughResponseSchema,
-        'walkthrough.json',
-        `${agent.label} walkthrough timed out after ${Math.ceil(timeoutMs / 1_000)} seconds while processing ${fileCount} files and ${hunkCount} reviewable hunks.`,
-        {
-          ...agentOptions,
-          timeoutMs: attempt === 1 ? timeoutMs : timeoutMs - (Date.now() - startedAt),
-        },
-      );
-      agentOptions?.onProgress?.('response-received');
-      try {
-        const walkthrough = normalizeNarrativeWalkthrough(
-          response,
-          state.files,
-          {
-            agent: agent.id,
-            branch: state.branch,
-            generatedAt: state.generatedAt,
-            partialEvidence,
-            root: state.root,
-            source: state.source,
-          },
-          hunkIdByAlias,
-        );
-        if (context && !walkthrough.context) {
-          walkthrough.context = context;
-        }
-
-        return {
-          status: 'ready',
-          walkthrough,
-        };
-      } catch (error) {
-        if (!isUnusableWalkthroughError(error)) {
-          throw error;
-        }
-
-        // Models occasionally return only stops that cannot be applied to this diff.
-        // Asking again, with what was wrong, almost always fixes it.
-        const detail = describeUnusableStops(response, indexFiles(state.files, hunkIdByAlias));
-        const reason = `${NO_USABLE_STOPS_MESSAGE} ${detail}`;
-        agentOptions?.onUnusableResponse?.({ reason, response });
-        if (
-          attempt >= MAX_GENERATION_ATTEMPTS ||
-          timeoutMs - (Date.now() - startedAt) < MIN_RETRY_BUDGET_MS
-        ) {
+    agentOptions?.onProgress?.('agent-generation');
+    const walkthrough = await agent.run(prompt, {
+      ...agentOptions,
+      maxSteps: MAX_GENERATION_ATTEMPTS,
+      schema: narrativeWalkthroughGenerationSchema,
+      timeoutMessage: `${agent.label} walkthrough timed out while processing ${fileCount} files and ${hunkCount} reviewable hunks.`,
+      validate: (response) => {
+        try {
+          return normalizeNarrativeWalkthrough(
+            response,
+            state.files,
+            {
+              agent: agent.id,
+              branch: state.branch,
+              generatedAt: state.generatedAt,
+              partialEvidence,
+              root: state.root,
+              source: state.source,
+            },
+            hunkIdByAlias,
+          );
+        } catch (error) {
+          if (!isUnusableWalkthroughError(error)) throw error;
+          // Models occasionally return only stops that cannot be applied to this diff. Telling
+          // them what was wrong almost always fixes it.
+          const detail = describeUnusableStops(response, indexFiles(state.files, hunkIdByAlias));
+          const reason = `${NO_USABLE_STOPS_MESSAGE} ${detail}`;
+          agentOptions?.onUnusableResponse?.({ reason, response });
           throw new Error(reason);
         }
-        retryNote = `\n\nYour previous response could not be used. ${detail} Return the complete walkthrough again. Use only the hunk aliases from the digest (for example h1), at most ${MAX_HUNKS_PER_WALKTHROUGH_GROUP} hunkIds per stop, and prose for every stop.`;
-      }
+      },
+    });
+    agentOptions?.onProgress?.('response-received');
+    if (context && !walkthrough.context) {
+      walkthrough.context = context;
     }
+    return { status: 'ready', walkthrough };
   } catch (error) {
     if (agent.isNotFoundError(error)) {
       return {
@@ -1331,5 +1262,4 @@ export {
   narrativeWalkthroughSchema,
   normalizeNarrativeWalkthrough,
   readNarrativeWalkthrough,
-  resolveNarrativeWalkthroughModel,
 };

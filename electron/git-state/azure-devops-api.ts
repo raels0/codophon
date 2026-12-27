@@ -85,7 +85,7 @@ const getAzCommand = () => {
   }
   const command =
     (process.platform === 'win32'
-      ? ['az.exe', 'az.cmd', 'az.bat'].map(findExecutableOnPath).find(Boolean)
+      ? ['az.exe', 'az.cmd', 'az.bat'].map((name) => findExecutableOnPath(name)).find(Boolean)
       : findExecutableOnPath('az')) ||
     [join(homedir(), '.local', 'bin', 'az'), '/opt/homebrew/bin/az', '/usr/local/bin/az'].find(
       isExecutableFile,

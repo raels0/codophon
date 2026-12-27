@@ -64,7 +64,7 @@ const buildCommitMessageInput = (
 const buildCommitMessagePrompt = (
   state: RepositoryState,
   request: Partial<WalkthroughCommitMessageRequest> | null | undefined,
-  agentLabel: string = 'Codex',
+  agentLabel: string = 'an agent',
   prompts?: import('../core/config/types.ts').AgentPromptOverrides,
 ) => `You are ${agentLabel} inside Codophon, helping a reviewer write a git commit message.
 
@@ -104,21 +104,19 @@ const readCommitMessageReply = async (
   prompts?: import('../core/config/types.ts').AgentPromptOverrides,
 ): Promise<WalkthroughCommitMessageResult> => {
   try {
-    const response = await agent.run(
-      state.root,
+    const { body, subject } = await agent.run(
       buildCommitMessagePrompt(state, request, agent.label, prompts),
-      commitMessageSchema,
-      'walkthrough-commit-message.json',
-      `${agent.label} commit-message rewrite timed out.`,
-      agentOptions,
+      {
+        ...agentOptions,
+        schema: commitMessageSchema,
+        timeoutMessage: `${agent.label} commit-message rewrite timed out.`,
+        validate: (reply) => {
+          const message = normalizeCommitMessageReply(reply);
+          if (!message.subject) throw new Error('The answer needs a non-empty `subject`.');
+          return message;
+        },
+      },
     );
-    const { body, subject } = normalizeCommitMessageReply(response);
-    if (!subject && !body) {
-      return {
-        reason: `${agent.label} could not produce a commit message.`,
-        status: 'unavailable',
-      };
-    }
     return { body, status: 'ready', subject };
   } catch (error) {
     return {

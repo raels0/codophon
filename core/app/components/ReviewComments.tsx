@@ -1,6 +1,7 @@
 import './ReviewComments.css';
 import type { MarkdownEditorHandle } from '@nkzw/mdx-editor';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
+import { GithubLogoIcon as GithubLogo } from '@phosphor-icons/react/GithubLogo';
 import { XIcon as X } from '@phosphor-icons/react/X';
 import { type DiffLineAnnotation } from '@pierre/diffs';
 import {
@@ -15,8 +16,6 @@ import {
 } from 'react';
 import { createContext, useContext } from 'react';
 import claudeIconUrl from '../../assets/claude.svg';
-import codexIconUrl from '../../assets/codex.svg';
-import opencodeIconUrl from '../../assets/opencode.svg';
 import type { AgentBackend } from '../../config/agents.ts';
 import { getShortcutLabel, matchesShortcut } from '../../config/keymap.ts';
 import type { CodophonKeymap } from '../../config/types.ts';
@@ -88,24 +87,13 @@ function IdentityReviewAvatar({ identity }: { identity: GitIdentity | null }) {
   );
 }
 
-function AgentAvatar({ agentId }: { agentId: AgentBackend }) {
-  return (
-    <img
-      alt=""
-      className="review-comment-avatar-codex"
-      draggable={false}
-      src={agentIconUrl(agentId)}
-    />
+function AgentIcon({ agentId, className }: { agentId: AgentBackend; className: string }) {
+  return agentId === 'copilot' ? (
+    <GithubLogo aria-hidden className={className} weight="fill" />
+  ) : (
+    <img alt="" aria-hidden className={className} draggable={false} src={claudeIconUrl} />
   );
 }
-
-const agentIconUrl = (agentId: AgentBackend) => {
-  return agentId === 'opencode'
-    ? opencodeIconUrl
-    : agentId === 'claude'
-      ? claudeIconUrl
-      : codexIconUrl;
-};
 
 const canAskCodexForComment = (comment: ReviewComment) =>
   comment.kind === 'draft' &&
@@ -494,13 +482,7 @@ function ReviewCommentEditor({
                 type="button"
                 variant="outline"
               >
-                <img
-                  alt=""
-                  aria-hidden
-                  className="review-comment-action-icon"
-                  draggable={false}
-                  src={agentIconUrl(agentId)}
-                />
+                <AgentIcon agentId={agentId} className="review-comment-action-icon" />
                 Ask
               </Button>
             ) : null}
@@ -575,7 +557,7 @@ function ReviewCommentEditor({
       </div>
       {comment.codexReply ? (
         <div className="review-comment codex">
-          <AgentAvatar agentId={agentId} />
+          <AgentIcon agentId={agentId} className="review-comment-avatar-codex" />
           <div className="review-comment-body codex">
             <div className="review-comment-header codex">
               <strong>{agentLabel}</strong>

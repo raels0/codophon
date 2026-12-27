@@ -297,7 +297,6 @@ export type WalkthroughContext = {
 
 export type CodophonLaunchOptions = {
   agentBackend?: AgentBackend;
-  agentSessions?: ReadonlyArray<{ agent: AgentBackend; id: string }>;
   repositoryPathProvided: boolean;
   source?: ReviewSource;
   walkthrough: boolean;
@@ -308,12 +307,6 @@ export type CodophonLaunchOptions = {
   walkthroughResultFile?: string;
 };
 
-export type AgentSkillStatus = {
-  installed: boolean;
-  path: string;
-};
-
-/** @deprecated Use {@link AgentSkillStatus}. */
 export type TerminalHelperStatus = {
   command: string;
   installed: boolean;

@@ -1,7 +1,7 @@
 # Distribution
 
 Installing Codophon? Start with the [Windows install](../README.md#install-on-windows)
-in the README. See [GitHub Copilot setup](../README.md#use-github-copilot-in-codophon)
+in the README. See [Choose a model](../README.md#choose-a-model)
 if you want to use Ask or Walkthrough.
 This page is for building and releasing the app.
 

@@ -2,13 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { AGENT_BACKENDS, isAgentBackend } from '../core/config/agents.ts';
+import { isAgentBackend } from '../core/config/agents.ts';
 import { parseReviewUrl, resolveReviewUrl } from '../electron/review-source.ts';
 
 export const flagDefinitions = [
   {
-    argument: '<codex|claude|opencode>',
-    description: 'Override the agent backend for this session.',
+    argument: '<anthropic|copilot>',
+    description: 'Override the model provider for this session.',
     name: 'agent',
     type: 'string',
   },
@@ -22,22 +22,10 @@ export const flagDefinitions = [
     type: 'string',
   },
   {
-    argument: '<id>',
-    description: 'Attach Claude Code session metadata to a walkthrough.',
-    name: 'claude-session',
-    type: 'string',
-  },
-  {
     argument: '<ref>',
     consumesSource: true,
     description: 'Review a specific commit.',
     name: 'commit',
-    type: 'string',
-  },
-  {
-    argument: '<id>',
-    description: 'Attach Codex session metadata to a walkthrough.',
-    name: 'codex-session',
     type: 'string',
   },
   {
@@ -47,12 +35,6 @@ export const flagDefinitions = [
     type: 'string',
   },
   { description: 'Show this help message and exit.', name: 'help', short: 'h', type: 'boolean' },
-  {
-    argument: '<id>',
-    description: 'Attach OpenCode session metadata to a walkthrough.',
-    name: 'opencode-session',
-    type: 'string',
-  },
   {
     description: 'Show version number and exit.',
     name: 'version',
@@ -275,10 +257,6 @@ export const parseArguments = (args) => {
 
   let commitRef = typeof values.commit === 'string' ? values.commit : null;
   let branchRef = typeof values.branch === 'string' ? values.branch : null;
-  const agentSessions = AGENT_BACKENDS.flatMap((agent) => {
-    const id = values[`${agent}-session`];
-    return typeof id === 'string' && id ? [{ agent, id }] : [];
-  });
   // `--completions` without a value parses as `true`; keep it as an empty shell
   // so the command can tell "no shell given" apart from "flag not used".
   const completionShell =
@@ -287,7 +265,11 @@ export const parseArguments = (args) => {
       : values.completions === true
         ? ''
         : null;
-  const agentBackend = isAgentBackend(values.agent) ? values.agent : null;
+  // `claude` is the name from before providers.
+  const agentBackend = values.agent === 'claude' ? 'anthropic' : (values.agent ?? null);
+  if (agentBackend !== null && !isAgentBackend(agentBackend)) {
+    throw new Error('--agent must be anthropic or copilot.');
+  }
   let pullRequestBranch = null;
   let pullRequestNumber = null;
   let pullRequestProvider = null;
@@ -383,7 +365,6 @@ export const parseArguments = (args) => {
 
   return {
     ...(agentBackend ? { agentBackend } : {}),
-    ...(agentSessions.length ? { agentSessions } : {}),
     ...(branchRef ? { branchRef } : {}),
     ...(range ? { range } : {}),
     commitRef,

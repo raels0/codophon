@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import './main/stdio.ts';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,20 +10,14 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  safeStorage,
   screen,
   shell,
 } from 'electron';
 import type { Invoke } from '../core/ipc.ts';
 import { MAX_AGENT_PROMPT_LENGTH, agentPrompts, normalizeAgentPrompts } from './agent-prompts.ts';
-import { buildInstallSkillMenuItem, listAgentSkills } from './agent-skills.ts';
-import {
-  detectInitialAgentBackend,
-  getAgent,
-  getAgentMenuModels,
-  listAgents,
-  normalizeAgentBackend,
-} from './agent.ts';
-import { readCodexModels } from './codex-models.ts';
+import { createAgents, detectInitialAgentBackend } from './agent.ts';
+import { anthropicSignInError, signInWithAnthropicCli } from './anthropic.ts';
 import {
   createDefaultConfig,
   getConfigPath,
@@ -34,7 +28,7 @@ import {
   watchConfig,
   writeConfig,
 } from './config.ts';
-import { createCopilotModelLoader } from './copilot-models.ts';
+import { listCopilotModels } from './copilot.ts';
 import { attachExternalLinkHandling } from './external-links.ts';
 import {
   listRepositoryHistory,
@@ -50,10 +44,10 @@ import {
 } from './git-state.ts';
 import { readAzureDevOpsReviewBriefComments } from './git-state/azure-devops.ts';
 import { readKeyboardLayout, watchKeyboardLayout } from './keyboard-layout.ts';
+import { getCommandEnvironment } from './login-shell-environment.ts';
 import { getInitialRepositoryPath, readLaunch } from './main/launch-request.ts';
 import { readWithManagedRepository } from './main/pull-request-repository.ts';
 import { createManagedRepositories } from './managed-repositories.ts';
-import { renderOpenCodeCommand } from './opencode.ts';
 import { createPendingCommentsClipboardController } from './pending-comments.ts';
 import { readReviewAssistantReply } from './review-assist.ts';
 import { parseReviewUrl, repositoryMatchesReview, resolveReviewUrl } from './review-source.ts';
@@ -77,7 +71,7 @@ const getInitialLaunch = () => (initialLaunch ??= readLaunch(process.argv));
 const getLaunchPath = () => getInitialLaunch().repositoryPath;
 const getLaunchOptions = () => getInitialLaunch().launchOptions;
 import type { MenuItemConstructorOptions } from 'electron';
-import { isAgentBackend, type AgentBackend } from '../core/config/agents.ts';
+import { isAgentBackend, normalizeAgentBackend, type AgentBackend } from '../core/config/agents.ts';
 import type { CodophonConfig } from '../core/config/types.ts';
 import type {
   CodophonLaunchOptions,
@@ -87,7 +81,6 @@ import type {
   ReviewSource,
 } from '../core/types.ts';
 import { createDefinitionSearchCoordinator } from './definition-search.ts';
-import { createSkillInstaller } from './main/agent-skill.ts';
 import { createEditorOpener } from './main/editor.ts';
 import { createTerminalHelper } from './main/terminal-helper.ts';
 import { createWalkthroughLaunchController } from './main/walkthrough-launch.ts';
@@ -154,11 +147,19 @@ const pendingCommentsClipboardController = createPendingCommentsClipboardControl
 
 let config: CodophonConfig = createDefaultConfig();
 
-let codexModels: ReadonlyArray<import('./codex-models.ts').CodexModel> | undefined;
-
-let codexModelDiscovery: Promise<void> | undefined;
-const loadCopilotModels = createCopilotModelLoader();
-const codexModelDiscoveryAbort = new AbortController();
+// An Anthropic API key saved in Codophon, encrypted with the OS keychain.
+const getAnthropicKeyPath = () => join(app.getPath('userData'), 'anthropic-api-key');
+const hasAnthropicApiKey = () => existsSync(getAnthropicKeyPath());
+// A saved key that can't be read fails, rather than quietly billing another credential.
+const readAnthropicApiKey = () => {
+  if (!hasAnthropicApiKey()) return undefined;
+  try {
+    return safeStorage.decryptString(readFileSync(getAnthropicKeyPath()));
+  } catch {
+    throw anthropicSignInError('The API key saved in Codophon could not be read. Save it again.');
+  }
+};
+const { getAgent, listAgents } = createAgents({ getAnthropicApiKey: readAnthropicApiKey });
 const repositoryDownloadAbort = new AbortController();
 
 let managedRepositories: ReturnType<typeof createManagedRepositories> | undefined;
@@ -167,35 +168,6 @@ const getManagedRepositories = () =>
     root: join(app.getPath('userData'), 'repositories'),
     signal: repositoryDownloadAbort.signal,
   }));
-
-const skillInstallers: Map<string, ReturnType<typeof createSkillInstaller>> = new Map(
-  listAgentSkills().map((skill) => [
-    skill.id,
-    createSkillInstaller({
-      app,
-      dialog,
-      renderManagedFile:
-        skill.id === 'opencode'
-          ? (_file, template) =>
-              renderOpenCodeCommand(template, config.settings.agents.opencode.model)
-          : undefined,
-      root,
-      skill,
-    }),
-  ]),
-);
-
-const refreshInstalledAgentFiles = () => {
-  for (const installer of skillInstallers.values()) {
-    try {
-      installer.refreshManagedFiles();
-    } catch {
-      // A stale or read-only managed file should not prevent Codophon from starting.
-    }
-  }
-};
-
-const getActiveAgent = () => getAgent(config.settings.agentBackend);
 
 const readRepositoryStateWithConfig = (repositoryPath: string, source?: ReviewSource) =>
   readRepositoryState(repositoryPath, source, {
@@ -225,7 +197,6 @@ const resolveWindowAgent = (webContentsId: number) => {
   return getAgent(isAgentBackend(override) ? override : config.settings.agentBackend);
 };
 
-const skillInstallerFor = (agentId: AgentBackend) => skillInstallers.get(agentId);
 const { getTerminalHelperStatus, installTerminalHelper } = createTerminalHelper({
   app,
   dialog,
@@ -304,7 +275,6 @@ const updateConfig = (nextConfig: Partial<CodophonConfig>) => {
   writeConfig(updatedConfig);
   config = updatedConfig;
   nativeTheme.themeSource = config.settings.theme;
-  refreshInstalledAgentFiles();
   sendConfigChanged();
   Menu.setApplicationMenu(buildApplicationMenu());
 };
@@ -316,47 +286,22 @@ const selectAgentBackend = (backend: AgentBackend) => {
   }
 
   updateConfig({ settings: { ...config.settings, agentBackend } });
-  preloadAgentModels(getActiveAgent());
 };
 
 const selectAgentModel = (agent: import('./agent.ts').Agent, model: string) => {
   const normalized = agent.normalizeModel(model);
-  if (config.settings.agents[agent.id].model === normalized) {
-    return;
-  }
-
-  const modelInfo =
-    agent.id === 'codex' ? codexModels?.find((item) => item.id === normalized) : undefined;
-  const effort = config.settings.agents.codex.reasoningEffort;
-  updateConfig({
-    settings: {
-      ...config.settings,
-      agents: {
-        ...config.settings.agents,
-        [agent.id]: {
-          ...config.settings.agents[agent.id],
-          model: normalized,
-          ...(modelInfo && effort && !modelInfo.reasoningEfforts.includes(effort)
-            ? { reasoningEffort: '' }
-            : {}),
-        },
+  if (config.settings.agents[agent.id].model !== normalized) {
+    updateConfig({
+      settings: {
+        ...config.settings,
+        agents: { ...config.settings.agents, [agent.id]: { model: normalized } },
       },
-    },
-  });
+    });
+  }
 };
 
 const getAgentOptions = (agent: import('./agent.ts').Agent) => ({
-  fallbackModel: agent.fallbackModel,
   model: config.settings.agents[agent.id].model,
-  ...(agent.id === 'codex'
-    ? { reasoningEffort: config.settings.agents.codex.reasoningEffort || undefined }
-    : {}),
-
-  onModelFallback: async (fallbackModel: string, originalModel: string) => {
-    if (config.settings.agents[agent.id].model === originalModel) {
-      selectAgentModel(agent, fallbackModel);
-    }
-  },
 });
 
 const updateTheme = (theme: CodophonTheme) => {
@@ -478,79 +423,44 @@ const buildAgentSubmenu = (): Array<import('electron').MenuItemConstructorOption
     type: 'radio',
   }));
 
-const loadCodexModels = () => {
-  codexModelDiscovery ??= readCodexModels({ signal: codexModelDiscoveryAbort.signal })
-    .then((models) => {
-      if (models.length && !codexModelDiscoveryAbort.signal.aborted) {
-        codexModels = models;
-        Menu.setApplicationMenu(buildApplicationMenu());
-      }
-    })
-    .catch(() => {
-      codexModelDiscovery = undefined;
-    });
-  return codexModelDiscovery;
-};
-
 const getAgentModelCatalog = async (
   agent: ReturnType<typeof getAgent>,
-  refresh = false,
 ): Promise<import('../core/config/types.ts').AgentModelCatalog> => {
   let models = agent.models;
   let note;
-  if (agent.id === 'codex') {
-    await loadCodexModels();
-    models = codexModels ?? models;
-  } else if (agent.id === 'opencode') {
+  if (agent.id === 'anthropic') {
+    note = hasAnthropicApiKey()
+      ? 'Signed in with the API key saved in Codophon.'
+      : process.env.ANTHROPIC_API_KEY
+        ? 'Uses ANTHROPIC_API_KEY.'
+        : 'Uses your Anthropic sign-in from `ant auth login`.';
+  } else {
     try {
-      const discovered = await loadCopilotModels(refresh);
-      models = [...models, ...discovered];
-      note = discovered.length
-        ? 'GitHub Copilot models are synced from Copilot CLI and matched against OpenCode’s provider catalog.'
-        : 'Copilot CLI and OpenCode did not report any matching GitHub Copilot models.';
+      models = await listCopilotModels(await getCommandEnvironment());
     } catch (error) {
-      note = error instanceof Error ? error.message : 'Could not sync Copilot CLI models.';
+      note = error instanceof Error ? error.message : String(error);
     }
   }
   const selected = config.settings.agents[agent.id].model;
   return {
-    models: selected.startsWith('github-copilot/')
-      ? models
-      : getAgentMenuModels(agent, selected, models),
+    models:
+      !selected || models.some(({ id }) => id === selected)
+        ? models
+        : [...models, { id: selected, label: `Custom: ${selected}` }],
     note,
   };
 };
 
-const preloadAgentModels = (agent: ReturnType<typeof getAgent>) => {
-  if (agent.id === 'codex' || agent.id === 'opencode') void getAgentModelCatalog(agent);
+/** Saves an API key, or with none, signs in through the Anthropic CLI. */
+const signInToAnthropic = async (apiKey: string) => {
+  if (apiKey) {
+    writeFileSync(getAnthropicKeyPath(), safeStorage.encryptString(apiKey), { mode: 0o600 });
+    chmodSync(getAnthropicKeyPath(), 0o600);
+  } else {
+    await signInWithAnthropicCli(await getCommandEnvironment());
+    rmSync(getAnthropicKeyPath(), { force: true });
+  }
 };
-
-const buildReasoningEffortSubmenu = (): Array<import('electron').MenuItemConstructorOptions> => {
-  const selected = config.settings.agents.codex.reasoningEffort;
-  const model = codexModels?.find((item) => item.id === config.settings.agents.codex.model);
-  const advertised = model ? model.reasoningEfforts : ['low', 'medium', 'high'];
-  const efforts = [...new Set(['', ...advertised, ...(selected ? [selected] : [])])];
-  return efforts.map((effort) => ({
-    checked: selected === effort,
-    click: () =>
-      updateConfig({
-        settings: {
-          ...config.settings,
-          agents: {
-            ...config.settings.agents,
-            codex: { ...config.settings.agents.codex, reasoningEffort: effort },
-          },
-        },
-      }),
-    label: !effort ? 'Default' : advertised.includes(effort) ? effort : `Custom: ${effort}`,
-    type: 'radio',
-  }));
-};
-
-const getInstallSkillMenuItem = () =>
-  buildInstallSkillMenuItem(
-    (skill, browserWindow) => void skillInstallers.get(skill.id)?.install(browserWindow),
-  );
 
 /**
  * Native menus live in the main process, so this event lets the renderer own
@@ -584,9 +494,6 @@ const buildAgentMenuItems = (): Array<import('electron').MenuItemConstructorOpti
     label: 'Choose Model…',
     click: openAgentSettings('models'),
   },
-  ...(getActiveAgent().id === 'codex'
-    ? [{ label: 'Reasoning Effort', submenu: buildReasoningEffortSubmenu() }]
-    : []),
   { type: 'separator' },
   {
     click: () => {
@@ -603,7 +510,6 @@ const buildAgentMenuItems = (): Array<import('electron').MenuItemConstructorOpti
     ) => installTerminalHelper(browserWindow)) as NonNullable<MenuItemConstructorOptions['click']>,
     label: 'Install Terminal Helper',
   },
-  getInstallSkillMenuItem(),
   { type: 'separator' },
 ];
 
@@ -1166,7 +1072,6 @@ if (!lock) {
     if (shouldDetectInitialAgent) {
       writeConfig(config);
     }
-    refreshInstalledAgentFiles();
     nativeTheme.themeSource = config.settings.theme;
     Menu.setApplicationMenu(buildApplicationMenu());
 
@@ -1206,27 +1111,16 @@ if (!lock) {
       launchOptions,
     );
 
-    // Model discovery starts a login shell and an agent process. Keep it out
-    // of the initial review's CPU and disk work.
-    setTimeout(() => {
-      if (!quitting)
-        preloadAgentModels(getAgent(launchOptions.agentBackend ?? getActiveAgent().id));
-    }, 1000).unref();
-
     watchConfig((nextConfig) => {
-      const previousAgent = config.settings.agentBackend;
       config = nextConfig;
       updater?.setEnabled(updatesEnabled());
-      refreshInstalledAgentFiles();
       nativeTheme.themeSource = config.settings.theme;
       sendConfigChanged();
       Menu.setApplicationMenu(buildApplicationMenu());
-      if (previousAgent !== config.settings.agentBackend) preloadAgentModels(getActiveAgent());
     });
   });
 
   app.on('will-quit', () => {
-    codexModelDiscoveryAbort.abort();
     repositoryDownloadAbort.abort();
     updater?.installOnQuit();
   });
@@ -1416,21 +1310,6 @@ handle('saveMarkdownDocument', async (event, request) => {
 
 handle('getLaunchOptions', (event) => getSession(event.sender.id).launch);
 
-handle('getAgentSkillStatus', (event) => {
-  const installer = skillInstallerFor(resolveWindowAgent(event.sender.id).id);
-  return installer ? installer.getStatus() : { installed: false, path: '' };
-});
-
-handle('installAgentSkill', async (event) => {
-  const installer = skillInstallerFor(resolveWindowAgent(event.sender.id).id);
-  if (!installer) {
-    return { installed: false, path: '' };
-  }
-
-  await installer.install(BrowserWindow.fromWebContents(event.sender));
-  return installer.getStatus();
-});
-
 handle('getTerminalHelperStatus', () => getTerminalHelperStatus());
 
 handle('installTerminalHelper', async (event) => {
@@ -1555,8 +1434,11 @@ handle('getGitIdentity', async (event) => {
 });
 
 handle('getConfig', () => config);
-handle('getAgentModelCatalog', (event, refresh) =>
-  getAgentModelCatalog(resolveWindowAgent(event.sender.id), refresh === true),
+handle('getAgentModelCatalog', (event) =>
+  getAgentModelCatalog(resolveWindowAgent(event.sender.id)),
+);
+handle('signInToAnthropic', (_event, apiKey) =>
+  signInToAnthropic(typeof apiKey === 'string' ? apiKey.trim() : ''),
 );
 handle('selectAgentModel', (event, agentId, model) => {
   const agent = resolveWindowAgent(event.sender.id);
