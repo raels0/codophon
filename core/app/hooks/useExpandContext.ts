@@ -7,7 +7,6 @@ import {
   type ExpandContextDirection,
 } from '../../lib/expand-context.ts';
 
-const expandingAttribute = 'data-codophon-expanding';
 // Patch-only diffs fetch the full file first; stop waiting after about four seconds.
 const settleFrameLimit = 240;
 
@@ -77,8 +76,8 @@ export function useExpandContext({
       return;
     }
 
-    const expandingHosts = new Set<HTMLElement>();
-    const cancelWaiting = new Set<() => void>();
+    // A patch-only diff loads its file contents before the lines appear; only one wait runs.
+    let frame = 0;
 
     const handleClick = (event: MouseEvent) => {
       const target = readExpandTarget(event);
@@ -95,18 +94,10 @@ export function useExpandContext({
 
       // Everything below runs instead of the viewer's own handler.
       event.stopPropagation();
-      const host = item.element;
-      if (expandingHosts.has(host)) {
-        return;
-      }
-
       const containerTop = container.getBoundingClientRect().top;
       const separatorRect = target.separator.getBoundingClientRect();
       const plan = planExpandContext({
-        all: target.all,
-        chunked: target.chunked,
-        direction: target.direction,
-        hiddenLines: target.hiddenLines,
+        ...target,
         lineHeight,
         separator: {
           bottom: separatorRect.bottom - containerTop,
@@ -118,15 +109,13 @@ export function useExpandContext({
 
       const startScrollTop = viewer.getScrollTop();
       const startScrollHeight = viewer.getScrollHeight();
-      const needsFileLoad = item.item.fileDiff?.isPartial === true;
-      const scrollToPlannedTop = () => {
-        // `position` targets are resolved below the sticky file header.
+      // `position` targets are resolved below the sticky file header.
+      const scrollToPlannedTop = () =>
         handle.scrollTo({
           behavior: 'instant',
           position: startScrollTop + plan.scrollDelta + headerHeight,
           type: 'position',
         });
-      };
 
       if (plan.fromStart > 0) {
         item.instance.expandHunk(target.hunkIndex, 'up', plan.fromStart);
@@ -134,46 +123,28 @@ export function useExpandContext({
       if (plan.fromEnd > 0) {
         item.instance.expandHunk(target.hunkIndex, 'down', plan.fromEnd);
       }
-
-      host.setAttribute(expandingAttribute, '');
-      expandingHosts.add(host);
-      if (!needsFileLoad) {
+      cancelAnimationFrame(frame);
+      if (item.item.fileDiff?.isPartial !== true) {
         scrollToPlannedTop();
+        return;
       }
 
-      // The lines appear once the layout grows, which for a patch-only diff
-      // waits for the file contents. Scroll then, unless the reader scrolled
-      // away in the meantime.
-      let frame = 0;
+      // Scroll once the lines appear, unless the reader scrolled away meanwhile.
       let waitedFrames = 0;
-      const stopWaiting = () => {
-        cancelAnimationFrame(frame);
-        cancelWaiting.delete(stopWaiting);
-        expandingHosts.delete(host);
-        host.removeAttribute(expandingAttribute);
-      };
       const wait = () => {
-        const revealed = viewer.getScrollHeight() !== startScrollHeight;
-        if (revealed && needsFileLoad) {
+        if (viewer.getScrollHeight() !== startScrollHeight) {
           scrollToPlannedTop();
+        } else if (viewer.getScrollTop() === startScrollTop && ++waitedFrames < settleFrameLimit) {
+          frame = requestAnimationFrame(wait);
         }
-        const scrolledAway = needsFileLoad && viewer.getScrollTop() !== startScrollTop;
-        if (revealed || scrolledAway || ++waitedFrames >= settleFrameLimit) {
-          stopWaiting();
-          return;
-        }
-        frame = requestAnimationFrame(wait);
       };
-      cancelWaiting.add(stopWaiting);
       frame = requestAnimationFrame(wait);
     };
 
     container.addEventListener('click', handleClick, true);
     return () => {
       container.removeEventListener('click', handleClick, true);
-      for (const stopWaiting of cancelWaiting) {
-        stopWaiting();
-      }
+      cancelAnimationFrame(frame);
     };
   }, [codeViewRef, container, headerHeight, lineHeight]);
 }
