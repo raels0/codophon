@@ -158,7 +158,6 @@ const run = async () => {
   const {
     agentBackend,
     branchRef,
-    agentSessions,
     commitRef,
     pullRequestBranch,
     pullRequestNumber,
@@ -194,7 +193,6 @@ const run = async () => {
     : null;
   const launchArgument = encodeLaunchRequest({
     agentBackend,
-    agentSessions,
     repositoryPath: requestedPath,
     source: range
       ? { ...range, type: 'range' }
@@ -235,4 +233,7 @@ const run = async () => {
   }
 };
 
-run();
+run().catch((error) => {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

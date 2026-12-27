@@ -132,13 +132,7 @@ test('completes paths for flags documented as taking a file', () => {
 });
 
 test('completes the documented choices for flags that list them', () => {
-  expect(generateCompletionScript('fish')).toContain("-l agent -x -a 'claude codex opencode'");
-});
-
-test('completes nothing for flags whose value is opaque', () => {
-  expect(generateCompletionScript('fish')).toContain(
-    "-l claude-session -x -d 'Attach Claude Code session metadata to a walkthrough.'",
-  );
+  expect(generateCompletionScript('fish')).toContain("-l agent -x -a 'anthropic copilot'");
 });
 
 test.for(completionShells)('keeps hidden flags out of the %s script', (shell) => {
@@ -148,7 +142,7 @@ test.for(completionShells)('keeps hidden flags out of the %s script', (shell) =>
 test.for(completionShells)('completes the agent backends in %s', (shell) => {
   const script = generateCompletionScript(shell);
 
-  for (const backend of ['claude', 'codex', 'opencode']) {
+  for (const backend of ['anthropic', 'copilot']) {
     expect(script).toContain(backend);
   }
 });
@@ -214,12 +208,12 @@ test('leaves the argument after an equals-form source flag to path completion in
   expect(candidates).toEqual([]);
 });
 
-// Bash splits `--agent=codex` on the `=` in COMP_WORDBREAKS, so the flag is two
+// Bash splits `--agent=copilot` on the `=` in COMP_WORDBREAKS, so the flag is two
 // words back.
 test('completes flag values written with an equals sign in bash', async () => {
-  const { candidates } = await completeWithBash(['codophon', '--agent', '=', 'cod']);
+  const { candidates } = await completeWithBash(['codophon', '--agent', '=', 'cop']);
 
-  expect(candidates).toEqual(['codex']);
+  expect(candidates).toEqual(['copilot']);
 });
 
 test('matches refs against a prefix the shell has already escaped in bash', async () => {
@@ -258,7 +252,7 @@ test.skipIf(!isInstalled('zsh'))('generates a syntactically valid zsh script', a
 test.skipIf(!isInstalled('fish'))('completes flag values in fish', async () => {
   const { candidates } = await completeWithFish('codophon --agent ');
 
-  expect(candidates).toEqual(['claude', 'codex', 'opencode']);
+  expect(candidates).toEqual(['anthropic', 'copilot']);
 });
 
 test.skipIf(!isInstalled('fish'))('completes refs without running them in fish', async () => {

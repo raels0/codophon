@@ -150,7 +150,7 @@ const group = ({
 });
 
 const walkthrough = (): NarrativeWalkthrough => ({
-  agent: 'claude',
+  agent: 'anthropic',
   chapters: [
     {
       blurb: 'The bug.',

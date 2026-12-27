@@ -26,9 +26,9 @@ test('a walkthrough explains the change with a diagram and jumps to its code', a
     });
     await app.page.getByText('A sub helper').first().click();
     await expect.poll(() => app.diffText()).toContain('export const sub');
-    const [call] = agent.calls();
-    expect(call.args).toContain('--json-schema');
+    const [call, permission] = agent.calls();
     expect(call.prompt).toContain('export const sub');
+    expect(permission).toEqual({ permission: 'cancelled' });
   } finally {
     await app.close();
   }
@@ -103,9 +103,15 @@ test('asking about a line gets an answer, and a follow-up carries the conversati
     await expect(app.page.getByText('Infinity minus Infinity is NaN too.')).toBeVisible({
       timeout: 20_000,
     });
-    const followUp = agent.calls().at(-1)!;
+    const followUp = agent.calls().find(({ prompt }) => prompt?.includes('What about Infinity?'))!;
     expect(followUp.prompt).toContain('Does sub handle NaN?');
     expect(followUp.prompt).toContain('Yes: NaN propagates through subtraction.');
+    // Ask read the file through a command before answering: its output arrives as its own turn.
+    expect(
+      agent
+        .calls()
+        .some(({ prompt }) => prompt?.includes('math.ts') && !prompt.includes('How to reply')),
+    ).toBe(true);
   } finally {
     await app.close();
   }

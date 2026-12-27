@@ -16,13 +16,13 @@ import { renderReact, setInputValue } from './helpers/react.tsx';
 
 afterEach(() => vi.unstubAllGlobals());
 
-test('the model picker filters names and IDs and applies the exact provider-qualified ID', async () => {
+test('the model picker filters names and IDs and applies the exact model ID', async () => {
   function Settings() {
-    const [configuredModel, setConfiguredModel] = useState('opencode-default');
+    const [configuredModel, setConfiguredModel] = useState('');
     selectAgentModel.mockImplementation(async (_agent, model) => setConfiguredModel(model));
     return (
       <AgentSettingsDialog
-        backend="opencode"
+        backend="copilot"
         configuredModel={configuredModel}
         initialSection="models"
         onClose={vi.fn()}
@@ -34,22 +34,22 @@ test('the model picker filters names and IDs and applies the exact provider-qual
   vi.stubGlobal('codophon', {
     getAgentModelCatalog: vi.fn().mockResolvedValue({
       models: [
-        { id: 'github-copilot/sonnet', label: 'Claude Sonnet' },
-        { id: 'github-copilot/haiku', label: 'Claude Haiku' },
+        { id: 'claude-sonnet-5.5', label: 'Claude Sonnet' },
+        { id: 'claude-haiku-5.5', label: 'Claude Haiku' },
       ],
     }),
     selectAgentModel,
   });
   await using view = await renderReact(<Settings />);
   const search = view.container.querySelector('input')!;
-  await setInputValue(search, 'COPILOT sonnet');
+  await setInputValue(search, 'SONNET 5.5');
   expect(view.container.textContent).not.toContain('Claude Haiku');
   const result = view.container.querySelector<HTMLButtonElement>('.agent-model-list button')!;
   await act(async () => result.click());
-  expect(selectAgentModel).toHaveBeenCalledWith('opencode', 'github-copilot/sonnet');
+  expect(selectAgentModel).toHaveBeenCalledWith('copilot', 'claude-sonnet-5.5');
   expect(result.getAttribute('aria-pressed')).toBe('true');
   expect(view.container.querySelector('.agent-settings-current-model code')?.textContent).toBe(
-    'github-copilot/sonnet',
+    'claude-sonnet-5.5',
   );
 });
 
@@ -60,10 +60,10 @@ test('the configured model is visible before discovery and stays visible if refr
     .mockReturnValueOnce(promise)
     .mockRejectedValueOnce(new Error('Catalog unavailable'));
   vi.stubGlobal('codophon', { getAgentModelCatalog });
-  const configuredModel = 'github-copilot/custom';
+  const configuredModel = 'custom-copilot-model';
   await using view = await renderReact(
     <AgentSettingsDialog
-      backend="opencode"
+      backend="copilot"
       configuredModel={configuredModel}
       initialSection="models"
       onClose={vi.fn()}
@@ -73,7 +73,7 @@ test('the configured model is visible before discovery and stays visible if refr
   const configured = () => view.container.querySelector('.agent-settings-current-model code');
   expect(configured()?.textContent).toBe(configuredModel);
   expect(view.container.textContent).toContain('Loading available models');
-  expect(getAgentModelCatalog).toHaveBeenNthCalledWith(1, false);
+  expect(getAgentModelCatalog).toHaveBeenCalledOnce();
   await act(async () =>
     resolve({ models: [{ id: configuredModel, label: 'Custom Copilot model' }] }),
   );
@@ -81,9 +81,32 @@ test('the configured model is visible before discovery and stays visible if refr
     (button) => button.textContent === 'Refresh',
   )!;
   await act(async () => refresh.click());
-  expect(getAgentModelCatalog).toHaveBeenNthCalledWith(2, true);
+  expect(getAgentModelCatalog).toHaveBeenCalledTimes(2);
   expect(view.container.querySelector('[role="alert"]')?.textContent).toBe('Catalog unavailable');
   expect(configured()?.textContent).toBe(configuredModel);
+});
+
+test('Anthropic signs in through its CLI or with a saved API key, then reloads its status', async () => {
+  const signInToAnthropic = vi.fn().mockResolvedValue(undefined);
+  const getAgentModelCatalog = vi.fn().mockResolvedValue({ models: [], note: 'Not signed in.' });
+  vi.stubGlobal('codophon', { getAgentModelCatalog, signInToAnthropic });
+  await using view = await renderReact(
+    <AgentSettingsDialog
+      backend="anthropic"
+      configuredModel="claude-opus-5-5"
+      initialSection="models"
+      onClose={vi.fn()}
+      overrides={{}}
+    />,
+  );
+  const button = (label: string) =>
+    [...view.container.querySelectorAll('button')].find((item) => item.textContent === label)!;
+  await act(async () => button('Sign in with Anthropic CLI').click());
+  expect(signInToAnthropic).toHaveBeenLastCalledWith('');
+  await setInputValue(view.container.querySelector('input[type="password"]')!, 'sk-ant-test');
+  await act(async () => button('Save Key').click());
+  expect(signInToAnthropic).toHaveBeenLastCalledWith('sk-ant-test');
+  expect(getAgentModelCatalog).toHaveBeenCalledTimes(3);
 });
 
 test('the prompt editor shows, saves, and resets the walkthrough summary guidance', async () => {
@@ -103,8 +126,8 @@ test('the prompt editor shows, saves, and resets the walkthrough summary guidanc
   });
   await using view = await renderReact(
     <AgentSettingsDialog
-      backend="opencode"
-      configuredModel="opencode-default"
+      backend="copilot"
+      configuredModel=""
       initialSection="prompts"
       onClose={vi.fn()}
       overrides={{}}

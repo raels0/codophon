@@ -65,7 +65,7 @@ const createNarrativeWalkthroughFixture = (
   }>,
 ) =>
   ({
-    agent: 'codex',
+    agent: 'anthropic',
     chapters: [
       {
         blurb: 'Review the implementation.',
@@ -115,12 +115,10 @@ const dispatchModifiedKey = (key: string, shiftKey = false) => {
 };
 
 test('displays a diff while setup status and history are still pending', async () => {
-  const getAgentSkillStatus = vi.fn(() => new Promise<never>(() => {}));
   const getRepositoryHistory = vi.fn(
     () => new Promise<Awaited<ReturnType<Window['codophon']['getRepositoryHistory']>>>(() => {}),
   );
   window.codophon = createFakeBridge({
-    getAgentSkillStatus,
     getRepositoryHistory,
     getRepositoryState: vi.fn(async () => ({
       ...repositoryState,
@@ -136,7 +134,6 @@ test('displays a diff while setup status and history are still pending', async (
   await waitFor(() => {
     expect(getRepositoryHistory).toHaveBeenCalledOnce();
   });
-  await waitFor(() => expect(getAgentSkillStatus).toHaveBeenCalledOnce());
   await waitFor(() => expect(window.codophon.markWindowReady).toHaveBeenCalledOnce());
 });
 

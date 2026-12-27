@@ -21,7 +21,7 @@ const stop = (id: string): WalkthroughStop => ({
 });
 
 const walkthrough: NarrativeWalkthrough = {
-  agent: 'codex',
+  agent: 'anthropic',
   chapters: [
     {
       blurb: 'Main path',

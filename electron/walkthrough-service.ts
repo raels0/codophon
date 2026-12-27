@@ -6,7 +6,6 @@ import type {
   NarrativeWalkthroughRequestOptions,
   NarrativeWalkthroughResult,
   RepositoryState,
-  WalkthroughContext,
 } from '../core/types.ts';
 import type { Agent, AgentOptions } from './agent.ts';
 import {
@@ -14,9 +13,7 @@ import {
   getNarrativeWalkthroughCacheKey,
   normalizeNarrativeWalkthrough,
   readNarrativeWalkthrough,
-  resolveNarrativeWalkthroughModel,
 } from './narrative-walkthrough.ts';
-import { mergeWalkthroughContexts } from './walkthrough-context.ts';
 import { diagnoseWalkthroughMismatch } from './walkthrough-diagnosis.ts';
 import {
   readStoredWalkthrough,
@@ -32,7 +29,6 @@ async function applyWalkthroughFile(
   path: string,
   state: RepositoryState,
   agent: Agent,
-  context: WalkthroughContext | null,
 ): Promise<NarrativeWalkthroughResult> {
   let input: unknown;
   try {
@@ -50,7 +46,6 @@ async function applyWalkthroughFile(
       walkthrough: normalizeNarrativeWalkthrough(input, state.files, {
         agent: agent.id,
         branch: state.branch,
-        context: context ?? undefined,
         generatedAt: state.generatedAt,
         root: state.root,
         source: state.source,
@@ -90,45 +85,24 @@ export async function loadWalkthrough({
   readState: () => Promise<RepositoryState>;
 }): Promise<NarrativeWalkthroughResult> {
   try {
-    const readContext = async () =>
-      agent.readSessionContext(
-        launch.agentSessions?.find((session) => session.agent === agent.id)?.id,
-      );
     if (initial) {
-      const context = await readContext().catch(() => null);
-      return {
-        status: 'ready',
-        walkthrough: { ...initial, agent: agent.id, ...(context ? { context } : {}) },
-      };
+      return { status: 'ready', walkthrough: { ...initial, agent: agent.id } };
     }
     const state = await readState();
     if (launch.walkthroughFile) {
-      return await applyWalkthroughFile(
-        launch.walkthroughFile,
-        state,
-        agent,
-        await readContext().catch(() => null),
-      );
+      return await applyWalkthroughFile(launch.walkthroughFile, state, agent);
     }
 
-    const context = mergeWalkthroughContexts(launch.walkthroughContext, await readContext());
-    const model = resolveNarrativeWalkthroughModel(
+    const context = launch.walkthroughContext ?? null;
+    const model = agent.normalizeModel(agentOptions.model);
+    const cacheKey = getNarrativeWalkthroughCacheKey(
       state,
       agent,
-      agentOptions.model,
-      agentOptions.reasoningEffort,
+      model,
+      context,
+      customPrompt,
+      prompts,
     );
-    const cacheKeyFor = (modelUsed: string) =>
-      getNarrativeWalkthroughCacheKey(
-        state,
-        agent,
-        modelUsed,
-        context,
-        customPrompt,
-        agentOptions.reasoningEffort,
-        prompts,
-      );
-    const cacheKey = cacheKeyFor(model);
     const cached = !options?.force && readStoredWalkthrough(cacheKey);
     if (cached) {
       return {
@@ -143,17 +117,12 @@ export async function loadWalkthrough({
       };
     }
 
-    let generatedModel = model;
     const result = await readNarrativeWalkthrough(
       state,
       agent,
       {
         ...agentOptions,
         model,
-        onModelFallback: async (fallback, original) => {
-          generatedModel = fallback;
-          await agentOptions.onModelFallback?.(fallback, original);
-        },
         onUnusableResponse: (details) => {
           const { baseSha, headSha, url } = state.source as {
             baseSha?: string;
@@ -171,10 +140,7 @@ export async function loadWalkthrough({
     if (result.status === 'ready') {
       try {
         const { context: _context, ...walkthrough } = result.walkthrough;
-        writeStoredWalkthrough(
-          generatedModel === model ? cacheKey : cacheKeyFor(generatedModel),
-          walkthrough,
-        );
+        writeStoredWalkthrough(cacheKey, walkthrough);
       } catch {
         // A cache failure must not hide a generated result.
       }

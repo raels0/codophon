@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import { changedFiles, repositoryState } from '../../core/__tests__/helpers/fixtures.ts';
 import type { WalkthroughContext } from '../../core/types.ts';
 import narrativeSchemaJson from '../../core/walkthrough/narrative-walkthrough.schema.json' with { type: 'json' };
-import { getAgent, type AgentRunner } from '../agent.ts';
+import { runConversation, type AgentRunner, type RunOptions } from '../agent.ts';
 import {
   assertWalkthroughHunkIdsResolve,
   buildNarrativeWalkthroughPrompt,
@@ -10,9 +10,34 @@ import {
   narrativeWalkthroughSchema,
   normalizeNarrativeWalkthrough,
   readNarrativeWalkthrough,
-  resolveNarrativeWalkthroughModel,
 } from '../narrative-walkthrough.ts';
 import { readCommitMessageReply } from '../walkthrough-commit-message.ts';
+
+/**
+ * An agent whose model gives `answers` in turn (an Error fails that turn), run through the real
+ * agent loop, so answers are parsed and validated as in the app. `sent` is what the model saw.
+ */
+const scripted = (...answers: Array<unknown>) => {
+  const sent: Array<string> = [];
+  const runs: Array<RunOptions> = [];
+  const agent: AgentRunner = {
+    id: 'anthropic',
+    isNotFoundError: () => false,
+    label: 'Claude',
+    notFoundCode: 'ANTHROPIC_NOT_FOUND',
+    run: (prompt, options) => {
+      runs.push(options);
+      const send = async (text: string) => {
+        sent.push(text);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return `FINAL ANSWER\n${JSON.stringify(answer)}`;
+      };
+      return runConversation({ close: () => {}, send }, prompt, options);
+    },
+  };
+  return { agent, runs, sent };
+};
 
 const addedPatch = (count: number) =>
   `@@ -0,0 +1,${count} @@\n${Array.from({ length: count }, (_, index) => `+line ${index + 1}`).join('\n')}\n`;
@@ -62,8 +87,6 @@ const files = changedFiles([
 
 test('reports only the long-running walkthrough generation phases', async () => {
   const phases: Array<string> = [];
-  let runOptions: any;
-  let runSchema: any;
   const state = repositoryState({
     branch: 'main',
     files,
@@ -71,26 +94,19 @@ test('reports only the long-running walkthrough generation phases', async () => 
     root: '/repo',
     source: { type: 'working-tree' },
   });
-  const agent: AgentRunner = {
-    ...getAgent('codex'),
-    run: async (_root, _prompt, schema, _outputName, _timeoutMessage, options) => {
-      runOptions = options;
-      runSchema = schema;
-      return {
-        ...baseInput(),
-        chapters: [
-          {
-            ...baseInput().chapters[0],
-            stops: [
-              { ...baseInput().chapters[0].stops[0], hunkIds: ['h1'] },
-              { ...baseInput().chapters[0].stops[1], hunkIds: ['h2'] },
-            ],
-          },
+  const { agent, runs } = scripted({
+    ...baseInput(),
+    chapters: [
+      {
+        ...baseInput().chapters[0],
+        stops: [
+          { ...baseInput().chapters[0].stops[0], hunkIds: ['h1'] },
+          { ...baseInput().chapters[0].stops[1], hunkIds: ['h2'] },
         ],
-        support: [{ hunkIds: ['h3'], id: 'lock', reason: 'Lockfile' }],
-      };
-    },
-  };
+      },
+    ],
+    support: [{ hunkIds: ['h3'], id: 'lock', reason: 'Lockfile' }],
+  });
 
   await expect(
     readNarrativeWalkthrough(
@@ -127,17 +143,13 @@ test('reports only the long-running walkthrough generation phases', async () => 
   });
 
   expect(phases).toEqual(['agent-generation', 'response-received']);
-  expect(runOptions.reasoningEffort).toBeUndefined();
-  expect(runOptions.timeoutMs).toBe(90_000);
-  expect(runSchema.required).toEqual(Object.keys(runSchema.properties));
+  const [{ schema: runSchema }] = runs as Array<{ schema: any }>;
   expect(runSchema.properties.agent).toBeUndefined();
   expect(runSchema.properties.generatedAt).toBeUndefined();
   expect(runSchema.properties.meta).toBeUndefined();
   expect(runSchema.properties.repo).toBeUndefined();
   expect(runSchema.properties.source).toBeUndefined();
   expect(runSchema.properties.support).toBeUndefined();
-  expect(runSchema.properties.commit.required).toEqual(['body', 'title']);
-  expect(runSchema.properties.commit.type).toContain('null');
 
   const chapters = runSchema.properties.chapters;
   const stopProperties = chapters.items.properties.stops.items.properties;
@@ -245,44 +257,33 @@ test('generates an overview with snapshot evidence and resolves only real hunk l
     hunkId: 'h1',
     title: 'Filter the traversal list',
   };
-  const result = await readNarrativeWalkthrough(
-    state,
-    {
-      ...getAgent('codex'),
-      id: 'codex' as const,
-      isNotFoundError: () => false,
-      label: 'Codex',
-      run: async (_root, prompt, rawSchema) => {
-        const schema = rawSchema as typeof narrativeWalkthroughSchema;
-        expect(prompt).toContain('Some patch text was omitted');
-        expect(prompt).toContain('"baseSha":"old-base"');
-        expect(schema.properties.designOverview.type).toContain('null');
-        expect(prompt).toContain('Explain the main mechanisms');
-        expect(schema.properties.designOverview.properties.implementation.items.required).toContain(
-          'hunkId',
-        );
-        expect(schema.properties.designOverview.properties).not.toHaveProperty('gap');
-        expect(schema.properties.designOverview.properties).not.toHaveProperty('decisions');
-        return {
-          ...baseInput(),
-          designOverview: {
-            after: 'Traversal considers visible files only.',
-            before: 'Collapsed items could interfere with keyboard traversal.',
-            diagram,
-            goal: 'Keep keyboard navigation working when files are collapsed.',
-            goalSource: 'stated',
-            implementation: [
-              mechanism,
-              { ...mechanism, hunkId: 'h999', title: 'Invented link' },
-              { ...mechanism, description: 'Duplicate mechanism title.' },
-            ],
-            partialEvidence: false,
-          },
-        };
-      },
+  const { agent, runs, sent } = scripted({
+    ...baseInput(),
+    designOverview: {
+      after: 'Traversal considers visible files only.',
+      before: 'Collapsed items could interfere with keyboard traversal.',
+      diagram,
+      goal: 'Keep keyboard navigation working when files are collapsed.',
+      goalSource: 'stated',
+      implementation: [
+        mechanism,
+        { ...mechanism, hunkId: 'h999', title: 'Invented link' },
+        { ...mechanism, description: 'Duplicate mechanism title.' },
+      ],
+      partialEvidence: false,
     },
-    {},
+  });
+  const result = await readNarrativeWalkthrough(state, agent, {});
+  const [prompt] = sent;
+  const schema = runs[0].schema as typeof narrativeWalkthroughSchema;
+  expect(prompt).toContain('Some patch text was omitted');
+  expect(prompt).toContain('"baseSha":"old-base"');
+  expect(prompt).toContain('Explain the main mechanisms');
+  expect(schema.properties.designOverview.properties.implementation.items.required).toContain(
+    'hunkId',
   );
+  expect(schema.properties.designOverview.properties).not.toHaveProperty('gap');
+  expect(schema.properties.designOverview.properties).not.toHaveProperty('decisions');
   expect(result).toMatchObject({
     status: 'ready',
     walkthrough: {
@@ -364,63 +365,6 @@ test('keeps an overview background, drops an empty one, and bounds its length', 
   expect(normalize('x'.repeat(2_000))?.background?.length).toBeLessThan(700);
 });
 
-test('scales walkthrough timeouts passed to the agent', async () => {
-  const createState = (count: number) =>
-    repositoryState({
-      branch: 'main',
-      files: Array.from({ length: count }, (_, index) => ({
-        path: `file-${index}.ts`,
-        sections: [
-          {
-            id: `file-${index}.ts:staged`,
-            kind: 'staged',
-            patch: `@@ -1 +1 @@\n-old ${index}\n+new ${index}\n`,
-          },
-        ],
-        status: 'modified',
-      })),
-      generatedAt: 1,
-      root: '/repo',
-      source: { type: 'working-tree' },
-    });
-  const readTimeout = async (count: number, defaultTimeoutMs: number) => {
-    let timeoutMs = 0;
-    await readNarrativeWalkthrough(
-      createState(count),
-      {
-        ...getAgent('codex'),
-        defaultTimeoutMs,
-        id: 'codex' as const,
-        isNotFoundError: () => false,
-        label: 'Codex',
-        run: async (_root, _prompt, _schema, _outputName, _timeoutMessage, options) => {
-          // An empty response is retried, and only the first call carries the full budget.
-          timeoutMs ||= options?.timeoutMs ?? 0;
-          return {
-            chapters: [],
-            focus: 'Review the change.',
-            kind: 'narrative',
-            title: 'Review',
-            version: 4,
-          };
-        },
-      },
-      {},
-    );
-    return timeoutMs;
-  };
-
-  const smallTimeout = await readTimeout(4, 90_000);
-  const mediumTimeout = await readTimeout(32, 90_000);
-  const largeTimeout = await readTimeout(100, 90_000);
-
-  expect(smallTimeout).toBe(90_000);
-  expect(mediumTimeout).toBeGreaterThan(smallTimeout);
-  expect(mediumTimeout).toBeLessThan(300_000);
-  expect(largeTimeout).toBe(300_000);
-  expect(await readTimeout(4, 180_000)).toBe(180_000);
-});
-
 const unusableResponse = () => {
   const input = baseInput();
   return {
@@ -441,25 +385,16 @@ const retryState = () =>
   });
 
 test('asks the agent again, saying what was wrong, when none of its stops can be applied', async () => {
-  const prompts: Array<string> = [];
   const unusable: Array<string> = [];
-  const agent: AgentRunner = {
-    ...getAgent('codex'),
-    run: async (_root, prompt) => {
-      prompts.push(prompt);
-      return prompts.length === 1
-        ? unusableResponse()
-        : {
-            ...baseInput(),
-            chapters: [
-              {
-                ...baseInput().chapters[0],
-                stops: [{ ...baseInput().chapters[0].stops[0], hunkIds: ['h1'] }],
-              },
-            ],
-          };
-    },
-  };
+  const { agent, sent: prompts } = scripted(unusableResponse(), {
+    ...baseInput(),
+    chapters: [
+      {
+        ...baseInput().chapters[0],
+        stops: [{ ...baseInput().chapters[0].stops[0], hunkIds: ['h1'] }],
+      },
+    ],
+  });
 
   const result = await readNarrativeWalkthrough(
     retryState(),
@@ -472,7 +407,7 @@ test('asks the agent again, saying what was wrong, when none of its stops can be
   expect(prompts).toHaveLength(2);
   expect(prompts[0]).not.toContain('could not be used');
   expect(prompts[1]).toContain(
-    'Your previous response could not be used. The response had 1 stop; 1 used hunk ids that are not in this diff (h99).',
+    'Your answer could not be used: Narrative walkthrough has no chapters with resolvable stops. The response had 1 stop; 1 used hunk ids that are not in this diff (h99).',
   );
   expect(unusable).toEqual([
     'Narrative walkthrough has no chapters with resolvable stops. The response had 1 stop; 1 used hunk ids that are not in this diff (h99).',
@@ -480,17 +415,11 @@ test('asks the agent again, saying what was wrong, when none of its stops can be
 });
 
 test('gives up after a second unusable response and explains why', async () => {
-  let runs = 0;
   const unusable: Array<string> = [];
-  const agent: AgentRunner = {
-    ...getAgent('codex'),
-    run: async () => {
-      runs += 1;
-      return runs === 1
-        ? unusableResponse()
-        : { ...baseInput(), chapters: [{ ...baseInput().chapters[0], stops: [] }] };
-    },
-  };
+  const { agent, sent } = scripted(unusableResponse(), {
+    ...baseInput(),
+    chapters: [{ ...baseInput().chapters[0], stops: [] }],
+  });
 
   const result = await readNarrativeWalkthrough(
     retryState(),
@@ -499,7 +428,7 @@ test('gives up after a second unusable response and explains why', async () => {
     null,
   );
 
-  expect(runs).toBe(2);
+  expect(sent).toHaveLength(2);
   expect(result).toEqual({
     reason:
       'Narrative walkthrough has no chapters with resolvable stops. The response had no stops.',
@@ -509,20 +438,13 @@ test('gives up after a second unusable response and explains why', async () => {
 });
 
 test('does not ask again for a failure that a new response would not fix', async () => {
-  let runs = 0;
-  const agent: AgentRunner = {
-    ...getAgent('codex'),
-    run: async () => {
-      runs += 1;
-      throw new Error('Codex walkthrough timed out after 90 seconds.');
-    },
-  };
+  const { agent, sent } = scripted(new Error('The connection dropped.'));
 
   await expect(readNarrativeWalkthrough(retryState(), agent, {}, null)).resolves.toMatchObject({
-    reason: 'Codex walkthrough timed out after 90 seconds.',
+    reason: 'The connection dropped.',
     status: 'unavailable',
   });
-  expect(runs).toBe(1);
+  expect(sent).toHaveLength(1);
 });
 
 test('prompts generated walkthroughs to use deterministic hunk groups', () => {
@@ -724,58 +646,6 @@ test('outlines declarations that a long hunk excerpt omits', () => {
   expect(patch.length).toBeLessThanOrEqual(8_000);
 });
 
-test('uses GPT-5.5 for large walkthroughs only with automatic effort on the default model', () => {
-  const createState = (hunkCount: number) =>
-    repositoryState({
-      branch: 'main',
-      files: [
-        {
-          path: 'large.ts',
-          sections: [
-            {
-              id: 'large.ts:staged',
-              kind: 'staged',
-              patch: Array.from(
-                { length: hunkCount },
-                (_, index) => `@@ -${index + 1} +${index + 1} @@\n-old ${index}\n+new ${index}\n`,
-              ).join(''),
-            },
-          ],
-          status: 'modified',
-        },
-      ],
-      generatedAt: 1,
-      root: '/repo',
-      source: { type: 'working-tree' },
-    });
-  const codexAgent = {
-    defaultModel: 'gpt-5.6-terra',
-    fallbackModel: 'gpt-5.5',
-    id: 'codex' as const,
-    normalizeModel: (model: unknown) => String(model),
-  };
-
-  expect(resolveNarrativeWalkthroughModel(createState(99), codexAgent, 'gpt-5.6-terra')).toBe(
-    'gpt-5.6-terra',
-  );
-  expect(resolveNarrativeWalkthroughModel(createState(100), codexAgent, 'gpt-5.6-terra')).toBe(
-    'gpt-5.5',
-  );
-  expect(
-    resolveNarrativeWalkthroughModel(createState(100), codexAgent, 'gpt-5.6-terra', 'max'),
-  ).toBe('gpt-5.6-terra');
-  expect(resolveNarrativeWalkthroughModel(createState(100), codexAgent, 'gpt-5.6-sol')).toBe(
-    'gpt-5.6-sol',
-  );
-  expect(
-    resolveNarrativeWalkthroughModel(
-      createState(100),
-      { ...codexAgent, id: 'claude' },
-      'claude-sonnet',
-    ),
-  ).toBe('claude-sonnet');
-});
-
 test('prompts generated walkthroughs with custom user guidance without replacing core constraints', () => {
   const prompt = buildNarrativeWalkthroughPrompt(
     repositoryState({
@@ -792,7 +662,7 @@ test('prompts generated walkthroughs with custom user guidance without replacing
 
   expect(prompt).toContain('Custom walkthrough instructions:');
   expect(prompt).toContain('Answer in Japanese and use concise reviewer-facing explanations.');
-  expect(prompt).toContain('Return JSON only.');
+  expect(prompt).toContain('Your final answer is JSON only.');
   expect(prompt).toContain('Repository change digest:');
 });
 
@@ -859,7 +729,7 @@ test('replaces the walkthrough summary guidance and invalidates the generation c
     root: '/repo',
     source: { type: 'working-tree' },
   });
-  const agent = { id: 'claude' as const, label: 'Claude Code', normalizeModel: String };
+  const agent = { id: 'anthropic' as const, label: 'Claude', normalizeModel: String };
   const overrides = { walkthroughSummary: 'Start by naming the main tradeoff.' };
   const prompt = buildNarrativeWalkthroughPrompt(
     state,
@@ -874,7 +744,7 @@ test('replaces the walkthrough summary guidance and invalidates the generation c
   expect(prompt).toContain('Use Japanese.');
   expect(prompt).toContain('Do not invent hunk ids.');
   expect(
-    getNarrativeWalkthroughCacheKey(state, agent, 'sonnet', null, undefined, undefined, overrides),
+    getNarrativeWalkthroughCacheKey(state, agent, 'sonnet', null, undefined, overrides),
   ).not.toBe(getNarrativeWalkthroughCacheKey(state, agent, 'sonnet', null));
 });
 
@@ -887,20 +757,15 @@ test('shares the commit guidance between the working tree walkthrough and rewrit
     source: { type: 'working-tree' },
   });
   const overrides = { commitMessage: 'Use Conventional Commits.' };
-  let prompt = '';
+  const { agent, sent } = scripted({ body: '', subject: 'Update sample', version: 1 });
   await readCommitMessageReply(
     state,
     { paths: [files[0].path], subject: '', body: '' },
-    {
-      label: 'Codex',
-      run: async (_root, input) => {
-        prompt = input;
-        return { subject: 'Update sample', body: '' };
-      },
-    },
+    agent,
     {},
     overrides,
   );
+  const prompt = sent[0];
   expect(prompt).toContain(overrides.commitMessage);
   expect(prompt).toContain('+new order');
   expect(prompt).not.toContain('git diff --');
@@ -927,8 +792,8 @@ test('builds cache keys from semantic generation inputs', () => {
     },
   });
   const agent = {
-    id: 'claude' as const,
-    label: 'Claude Code',
+    id: 'anthropic' as const,
+    label: 'Claude',
     normalizeModel: (model: unknown) => String(model || 'default'),
   };
   const key = getNarrativeWalkthroughCacheKey(state, agent, 'claude-sonnet', null);
@@ -1004,25 +869,6 @@ test('builds cache keys from semantic generation inputs', () => {
       implementationSummary: 'Prior discussion',
     }),
   ).not.toBe(key);
-  const codex = { ...agent, id: 'codex' as const, label: 'Codex' };
-  const automatic = getNarrativeWalkthroughCacheKey(state, codex, 'gpt-6.1-sol', null);
-  const low = getNarrativeWalkthroughCacheKey(state, codex, 'gpt-6.1-sol', null, undefined, 'low');
-  const high = getNarrativeWalkthroughCacheKey(
-    state,
-    codex,
-    'gpt-6.1-sol',
-    null,
-    undefined,
-    'high',
-  );
-  expect(high).not.toBe(low);
-  expect(high).not.toBe(automatic);
-  expect(getNarrativeWalkthroughCacheKey(state, codex, 'gpt-6.1-sol', null, undefined, '')).toBe(
-    automatic,
-  );
-  expect(
-    getNarrativeWalkthroughCacheKey(state, agent, 'claude-sonnet', null, undefined, 'high'),
-  ).toBe(key);
 });
 
 test('omits blank custom walkthrough prompt guidance', () => {
@@ -1402,7 +1248,8 @@ test('normalizes a well-formed narrative walkthrough', () => {
 
   expect(result.version).toBe(4);
   expect(result.kind).toBe('narrative');
-  expect(result.agent).toBe('claude');
+  // Walkthroughs saved by earlier versions name the CLI; they now name its provider.
+  expect(result.agent).toBe('anthropic');
   expect(result.generatedAt).toBe('1970-01-01T00:00:00.001Z');
   expect(result.repo).toEqual({ branch: 'fix/hunk-nav', root: '/repo' });
   expect(result.source).toEqual({ type: 'working-tree' });
@@ -1435,7 +1282,7 @@ test('normalizes a well-formed narrative walkthrough', () => {
   expect(result.chapters[0].stops[1].hunks[0].anchor.startLine).toBe(1);
 });
 
-test('preserves OpenCode as the narrative walkthrough agent', () => {
+test('attributes a Claude Code walkthrough to Claude and keeps its context', () => {
   const context: WalkthroughContext = {
     messages: [{ role: 'user', text: 'Keep the OpenCode session linked.' }],
     source: {
@@ -1446,12 +1293,12 @@ test('preserves OpenCode as the narrative walkthrough agent', () => {
     version: 1,
   };
   const result = normalizeNarrativeWalkthrough(baseInput(), files, {
-    agent: 'opencode',
+    agent: 'claude',
     context,
     source: { type: 'working-tree' },
   });
 
-  expect(result.agent).toBe('opencode');
+  expect(result.agent).toBe('anthropic');
   expect(result.context).toBe(context);
 });
 

@@ -1,12 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isAgentBackend, normalizeAgentBackend } from '../core/config/agents.ts';
 import { asRecord, createDefaultConfig, readConfigProperties } from '../core/config/defaults.ts';
-import type { CodophonConfig } from '../core/config/types.ts';
+import type { CodophonConfig, CodophonSettings } from '../core/config/types.ts';
 import { normalizeAgentPrompts } from './agent-prompts.ts';
-import { normalizeClaudeModel } from './claude.ts';
-import { normalizeOpenAIModel } from './codex.ts';
-import { normalizeOpenCodeModel } from './opencode.ts';
 
 const SCHEMA_URL =
   'https://raw.githubusercontent.com/raels0/codophon/main/core/config/codophon-config.schema.json';
@@ -117,29 +115,40 @@ const stripTrailingCommas = (text: string): string => {
 const parseJsonc = (text: string): unknown =>
   JSON.parse(stripTrailingCommas(stripJsoncComments(text)));
 
+/**
+ * Carries over the models of the agent CLIs from before providers, and the provider of the one
+ * in use when its settings say which: Claude Code used Anthropic, OpenCode the provider its model
+ * names. Anything else gets the default provider.
+ */
+const migratePreviousAgents = (saved: Record<string, unknown>, settings: CodophonSettings) => {
+  const agents = asRecord(saved.agents);
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  // Claude Code also took the aliases `opus`, `sonnet` and `haiku`.
+  const claude = text(asRecord(agents.claude).model ?? saved.claudeModel).replace(
+    /^(opus|sonnet|haiku)$/,
+    'claude-$1-5-5',
+  );
+  const [, provider, model] =
+    /^([^/]+)\/(.+)$/.exec(text(asRecord(agents.opencode).model ?? saved.opencodeModel)) ?? [];
+  if (claude.startsWith('claude-')) settings.agents.anthropic.model = claude;
+  if (provider === 'github-copilot') settings.agents.copilot.model ||= model;
+  if (saved.agentBackend === 'claude') settings.agentBackend = 'anthropic';
+  if (saved.agentBackend === 'opencode' && provider === 'github-copilot') {
+    settings.agentBackend = 'copilot';
+  }
+  if (saved.agentBackend === 'opencode' && provider === 'anthropic') {
+    settings.agentBackend = 'anthropic';
+    settings.agents.anthropic.model = model;
+  }
+};
+
 // Older config files stored each model and the extra walkthrough guidance at the top level.
 function mergeConfig(raw: unknown): CodophonConfig {
-  const obj = asRecord(raw);
-  const saved = asRecord(obj.settings);
-  const agents = asRecord(saved.agents);
+  const saved = asRecord(asRecord(raw).settings);
   const value = readConfigProperties(raw);
   value.settings.codeFontFamily = value.settings.codeFontFamily.trim();
-  value.settings.agents = {
-    claude: { model: normalizeClaudeModel(asRecord(agents.claude).model ?? saved.claudeModel) },
-    codex: {
-      model: normalizeOpenAIModel(asRecord(agents.codex).model ?? saved.openAIModel),
-      reasoningEffort: value.settings.agents.codex.reasoningEffort.trim(),
-    },
-    opencode: {
-      model: normalizeOpenCodeModel(asRecord(agents.opencode).model ?? saved.opencodeModel),
-    },
-  };
-  if (
-    asRecord(agents.codex).reasoningEffort === undefined &&
-    typeof saved.openAIReasoningEffort === 'string'
-  ) {
-    value.settings.agents.codex.reasoningEffort = saved.openAIReasoningEffort.trim();
-  }
+  value.settings.agentBackend = normalizeAgentBackend(saved.agentBackend);
+  if (!isAgentBackend(saved.agentBackend)) migratePreviousAgents(saved, value.settings);
   value.settings.agentPrompts = normalizeAgentPrompts({
     walkthrough: saved.walkthroughPrompt,
     ...asRecord(saved.agentPrompts),

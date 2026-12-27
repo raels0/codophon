@@ -39,6 +39,7 @@
     "test:e2e": "vp build && playwright test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "native-keymap": "^3.3.9"
   },
   "devDependencies": {

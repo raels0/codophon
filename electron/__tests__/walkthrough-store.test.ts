@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 const sampleWalkthrough = (): NarrativeWalkthrough => ({
-  agent: 'claude',
+  agent: 'anthropic',
   chapters: [
     {
       blurb: '',

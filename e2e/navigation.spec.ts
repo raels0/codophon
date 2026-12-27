@@ -83,7 +83,7 @@ test('the keyboard shortcuts dialog lists the configured shortcuts', async ({ ho
   }
 });
 
-test('a missing agent CLI shows how to recover instead of a walkthrough', async ({
+test('a missing Copilot CLI shows how to recover instead of a walkthrough', async ({
   home,
   repo,
   workspace,
@@ -95,10 +95,12 @@ test('a missing agent CLI shows how to recover instead of a walkthrough', async 
   const app = await Codophon.launch(
     home,
     { repositoryPath: repo.path, walkthrough: true },
-    { ...agent.env, CODOPHON_CLAUDE_PATH: join(workspace, 'missing/claude') },
+    { ...agent.env, CODOPHON_COPILOT_PATH: join(workspace, 'missing/copilot') },
   );
   try {
-    await expect(app.page.getByText('Claude Code CLI not found')).toBeVisible({ timeout: 20_000 });
+    await expect(app.page.getByText("GitHub Copilot isn't connected")).toBeVisible({
+      timeout: 20_000,
+    });
     await app.page.getByRole('tab', { name: 'Tree' }).click();
     await expect.poll(() => app.diffText()).toContain('export const sub');
   } finally {

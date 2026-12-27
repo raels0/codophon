@@ -65,7 +65,6 @@ const codophon = {
   checkForUpdates: invoke('checkForUpdates'),
   createWalkthroughCommit: invoke('createWalkthroughCommit'),
   updateWalkthroughCommitMessage: invoke('updateWalkthroughCommitMessage'),
-  getAgentSkillStatus: invoke('getAgentSkillStatus'),
   getAgentModelCatalog: invoke('getAgentModelCatalog'),
   getAgentPrompts: invoke('getAgentPrompts'),
   getConfig: () => {
@@ -92,7 +91,7 @@ const codophon = {
   getTerminalHelperStatus: invoke('getTerminalHelperStatus'),
   getUpdateStatus: invoke('getUpdateStatus'),
   getNarrativeWalkthrough: invoke('getNarrativeWalkthrough'),
-  installAgentSkill: invoke('installAgentSkill'),
+  signInToAnthropic: invoke('signInToAnthropic'),
   installTerminalHelper: invoke('installTerminalHelper'),
   isWindowFullScreen: invoke('isWindowFullScreen'),
   markWindowReady: () => ipcRenderer.send('codophon:windowReady'),

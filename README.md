@@ -69,42 +69,40 @@ Text search in **Ask** works differently on these copies, since searching file c
 downloading the whole repository. Ask can still find any file by name, and it searches text inside a
 folder it names or inside files whose names match.
 
-## Use GitHub Copilot in Codophon
+## Choose a model
 
-You don't need Copilot to view diffs or post review comments. **OpenCode runs Ask and
-Walkthrough with GitHub Copilot. GitHub Copilot CLI supplies the model list.** Those
-sign-ins are separate from each other and from Azure CLI.
+You don't need a model to view diffs or post review comments. **Ask** and **Walkthrough** send
+review context to the provider you choose under **File > Agent** (**Codophon > Agent** on macOS).
+For private repositories, check that you're allowed to send the code to that provider and model.
 
-### 1. Connect OpenCode to GitHub Copilot
+### GitHub Copilot
 
-1. Install the **OpenCode CLI**, not just its desktop app. [OpenCode 1.19.5](https://github.com/anomalyco/opencode/releases/tag/v1.19.5) is the version I verified. You can extract the matching Windows ZIP and add the folder containing `opencode.exe` to your user `PATH`. Open a new PowerShell window and check `opencode --version`.
-2. Run `opencode`, enter `/connect`, and choose **GitHub Copilot**. Sign in with a GitHub account that has Copilot access. Use `github.com` if that's where you sign in to GitHub. Choose the enterprise-host option only if your account uses a separate GitHub Enterprise Cloud hostname.
-3. Run `opencode models github-copilot` in PowerShell to see the provider's model IDs. In Codophon, choose **File > Agent > OpenCode**. If Codophon was already running when you changed `PATH`, reopen it first.
-
-**Ask** and **Walkthrough** send review context through OpenCode to the selected model
-provider. Opening a diff doesn't call a model. For private repositories, check that
-you're allowed to send the code to the provider and model you select.
-
-### 2. Sync and pick a model
-
-On a build with **File > Choose Model…**, install [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli) if needed:
+Install [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli)
+and sign in once:
 
 ```powershell
 winget install --id GitHub.Copilot --exact
 ```
 
-In a new terminal, run `copilot`, then `/login`. Follow the
-[official sign-in instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
-for your account, then run `/model` to see what's available. This sign-in doesn't
-connect OpenCode. Codophon doesn't run Ask or Walkthrough directly through Copilot CLI.
+In a new terminal, run `copilot`, then `/login`, following the
+[official sign-in instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
+Then choose **File > Agent > GitHub Copilot**, and pick a model under **Choose Model…**; the list
+comes from your Copilot account. Codophon uses the CLI only to reach Copilot's models: it starts
+the CLI with every tool turned off, even if `COPILOT_ALLOW_ALL` is set, and refuses any tool it
+still asks to use.
 
-Back in Codophon, open **File > Choose Model…** and filter by name or ID. Under OpenCode, the
-GitHub Copilot choices are the models listed by **both** CLIs. Codophon loads the list in the
-background when it starts with OpenCode selected and reuses it for up to an hour. Catalog sync
-doesn't send a prompt. If you switch accounts or the list looks wrong, click **Refresh** to check
-both CLIs again. Pick an explicit `github-copilot/...` model so you know
-what you're starting with. If OpenCode rejects the model, Codophon can retry with OpenCode's
-configured default, so make sure that default is approved for the review too.
+### Claude (Anthropic)
+
+Open **Choose Model…** with **File > Agent > Claude** selected, then either:
+
+- **Sign in with Anthropic CLI**, which runs `ant auth login` and opens your browser. Install the
+  [Anthropic CLI](https://platform.claude.com/docs/en/manage-claude/authentication#sign-in-with-the-cli)
+  first; on Windows it runs inside WSL, so paste an API key instead.
+- Paste an **API key** from the [Claude Console](https://platform.claude.com/). Codophon stores it
+  encrypted with your system keychain. `ANTHROPIC_API_KEY` works too.
+
+Usage is billed to your Anthropic API organization. Anthropic doesn't allow other apps to sign in
+with a Claude Pro or Max subscription, so Codophon can't use one.
 
 ## Command Line
 
@@ -286,12 +284,11 @@ counts; when it is `false`, Codophon hides those changes from the working-tree r
 {
   "$schema": "https://raw.githubusercontent.com/raels0/codophon/main/core/config/codophon-config.schema.json",
   "settings": {
-    "agentBackend": "codex",
+    "agentBackend": "anthropic",
     "agentPrompts": {},
     "agents": {
-      "claude": { "model": "sonnet" },
-      "codex": { "model": "gpt-5.6-terra", "reasoningEffort": "" },
-      "opencode": { "model": "opencode-default" },
+      "anthropic": { "model": "claude-opus-5-5" },
+      "copilot": { "model": "" },
     },
     "codeFontFamily": "",
     "codeFontSize": 13,
@@ -363,75 +360,18 @@ one before it. Bug fixes and refactors follow the behavior instead. Codophon see
 each file, so for a long file it keeps an outline of the declarations in the omitted part, and the
 number of stops grows with the changed lines, not only the hunk count.
 
-Codophon uses a local agent CLI for walkthroughs and inline review assistance. On the first launch
-without an existing config file, it selects the first installed CLI in this order: Codex, Claude
-Code, then OpenCode. This checks executable presence only and persists the selection. If none
-are installed, Codophon keeps Codex as the default. After that, select a backend with the
-`settings.agentBackend` config value (or the `--agent` flag for a single launch) and the `Agent`
-application menu:
+Walkthroughs and Ask run as a small agent loop in the style of
+[mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent): one conversation in which the model
+ends each turn with a single command or its final answer. Ask's only command reads more of the
+review (files, changes, or either commit, including unchanged code); nothing runs in a shell and
+nothing is written. An answer Codophon can't use goes back to the model with what was wrong. If a
+walkthrough's second answer still has no stops that apply to the diff, the error explains why, and
+the unusable replies are kept (the latest ten) in `~/.codophon/walkthrough-failures/`.
 
-- `codex` (default) — the OpenAI Codex CLI, configured with `settings.agents.codex.model`.
-- `claude` — the [Claude Code](https://claude.com/claude-code) CLI, configured with `settings.agents.claude.model`.
-- `opencode` — the [OpenCode](https://opencode.ai/) CLI, configured with
-  `settings.agents.opencode.model`.
-
-For Codex, **Choose Model…** and **Reasoning Effort** use the installed CLI's model catalog.
-They show its visible models and supported reasoning efforts, including new models
-without a Codophon update. Legacy models omitted from a successful catalog, including GPT-5.5,
-remain configurable by ID; a selected model missing from the catalog appears as a custom choice.
-If discovery fails or an older CLI does not support it, the predefined model choices remain
-available, and selecting Codex or changing configuration retries discovery. Custom model IDs in
-`settings.agents.codex.model` are also accepted.
-
-Set `settings.agents.codex.reasoningEffort` to an effort supported by your selected model, for example
-`"high"` with `settings.agents.codex.model` set to `"gpt-6.1-sol"`. Selecting a different model in the menu
-resets an explicit effort that the new model does not advertise. Leave the effort empty to keep
-Codophon's existing defaults for its predefined models and inherit Codex settings for other models.
-An unsupported explicit effort reports an error rather than triggering a model fallback.
-An explicit effort also applies to a fallback model; clear it to use that model's default.
-Walkthrough caches distinguish explicit reasoning efforts, so a new generation request with a
-different effort does not reuse the previous effort's result.
-
-Codex walkthroughs still default to GPT-5.6 Terra with low reasoning. GPT-5.6 Sol and Luna use
-medium reasoning unless you override it. If a selected model is unavailable, Codophon retries with
-Terra when applicable and then GPT-5.5, persisting the first model that succeeds unless you changed
-the selection during the run. Walkthroughs with at least 100 reviewable hunks use GPT-5.5 with low
-reasoning when Terra is the configured default and no explicit effort is configured. An explicit
-effort keeps the selected model for these large walkthroughs.
-
-If a model replies with no stops that can be applied to the diff (for example, hunk ids that are not
-in it), Codophon asks once more and says what was wrong. If that fails too, the error explains why,
-and the unusable replies are kept (the latest ten) in `~/.codophon/walkthrough-failures/`.
-
-Install the backend you want and verify it is available before using `codophon -w`:
-
-```bash
-codex --version
-claude --version
-opencode --version
-```
-
-Codophon looks for the CLI on `PATH` and the usual install locations. On macOS, it also recognizes
-the CLI embedded in `Codex.app` or `ChatGPT.app` under `/Applications` or `~/Applications`. It does
-not run your shell startup files to discover CLIs. If a CLI is installed somewhere else, launch
-Codophon with an explicit path:
-
-```bash
-CODOPHON_CODEX_PATH=/absolute/path/to/codex codophon -w
-CODOPHON_CLAUDE_PATH=/absolute/path/to/claude codophon --agent claude -w
-CODOPHON_OPENCODE_PATH=/absolute/path/to/opencode codophon --agent opencode -w
-```
-
-Claude Code rides your existing `claude` login (subscription or `ANTHROPIC_API_KEY`); run `claude`
-once and complete `/login` if you have not already.
-
-OpenCode keeps its own configured model when `settings.agents.opencode.model` is `opencode-default`.
-Choose another model from **Choose Model…**, or set a provider-qualified ID such as
-`anthropic/claude-sonnet-4-6`, `openai/gpt-5.5`, or another model available to your OpenCode
-account. When Codophon launches OpenCode for walkthroughs or review assistance and an explicit model
-is unavailable, it retries with OpenCode's configured default and persists that fallback. The
-managed `/codophon` command runs directly in OpenCode, so OpenCode reports access errors for its
-selected model; choose `opencode-default` when portability is more important than pinning.
+On first launch without a config file, Codophon chooses GitHub Copilot if its CLI is installed,
+and Claude otherwise. Change it under **File > Agent**, with `settings.agentBackend`, or with
+`--agent anthropic|copilot` for one launch. If Copilot CLI isn't on `PATH`, launch Codophon with
+`CODOPHON_COPILOT_PATH=/absolute/path/to/copilot`.
 
 To change how a walkthrough reads, go to **File > Agent Settings… > Prompts** on Windows
 (**Codophon > Agent Settings…** on macOS). Start with **Walkthrough summary** if you want a different
@@ -440,23 +380,9 @@ guidance, Ask replies, and commit messages separately. Saving changes the next g
 the walkthrough already on screen. The output format and diff evidence rules stay the same.
 Set `settings.agentPrompts.walkthrough` to add guidance across the walkthrough. Existing config files using `settings.walkthroughPrompt` or top-level model settings are read automatically.
 
-To drive Codophon from your agent, install its integration from the application menu under
-`Install Skill`, then choose Codex, Claude Code, or OpenCode. Codophon updates keep the installed
-skill current. The OpenCode integration also installs a managed `/codophon` command that uses
-`settings.agents.opencode.model`; choosing `opencode-default` leaves the command unpinned. Invoke it from
-the agent:
-
-```text
-$codophon       /codophon        # author a narrative walkthrough and open Codophon
-```
-
-In OpenCode, `/codophon` uses the model selected in Codophon while `$codophon` runs as part of the
-current session and therefore uses that session's active model.
-
-`codophon` asks Codophon for the current authoring guide (`codophon --walkthrough-guide`), writes a
-narrative walkthrough JSON to a temporary file, and opens Codophon on it with `--walkthrough-file`
-plus the current session id. Because the guidance lives in Codophon, the installed skill stays a thin
-shim while the walkthrough sees the original conversation context without a lossy summary handoff.
+A coding agent can hand Codophon a walkthrough of its own changes. Run
+`codophon --walkthrough-guide` for the authoring guide and schema, write the walkthrough JSON to a
+file, and open it with `codophon -w --walkthrough-file <file>`.
 
 ## Development
 

@@ -12,7 +12,7 @@ import { renderReact, waitFor } from './helpers/react.tsx';
 type AppWalkthroughController = ReturnType<typeof useAppWalkthrough>;
 
 const walkthrough: NarrativeWalkthrough = {
-  agent: 'codex',
+  agent: 'anthropic',
   chapters: [],
   focus: 'Review the change.',
   generatedAt: '2026-07-15T00:00:00.000Z',

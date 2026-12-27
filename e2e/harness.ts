@@ -175,7 +175,7 @@ export const useFakeAgent = (home: string) => {
   mkdirSync(join(home, '.codophon'), { recursive: true });
   writeFileSync(
     join(home, '.codophon/codophon.jsonc'),
-    JSON.stringify({ settings: { agentBackend: 'claude' } }),
+    JSON.stringify({ settings: { agentBackend: 'copilot' } }),
   );
   writeFileSync(log, '');
   return {
@@ -183,8 +183,10 @@ export const useFakeAgent = (home: string) => {
       readFileSync(log, 'utf8')
         .split('\n')
         .filter(Boolean)
-        .map((line) => JSON.parse(line) as { args: Array<string>; prompt: string }),
-    env: { CODOPHON_CLAUDE_PATH: join(root, 'e2e/fake-agent.mjs'), FAKE_AGENT_LOG: log },
+        .map(
+          (line) => JSON.parse(line) as { model?: string; permission?: string; prompt?: string },
+        ),
+    env: { CODOPHON_COPILOT_PATH: join(root, 'e2e/fake-copilot.mjs'), FAKE_AGENT_LOG: log },
   };
 };
 

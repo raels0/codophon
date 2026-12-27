@@ -43,9 +43,7 @@ type ChoiceSettings = {
 export type CodophonSettings = Omit<PrimitiveSettings, keyof ChoiceSettings> &
   ChoiceSettings & {
     agentPrompts: AgentPromptOverrides;
-    agents: { [K in CodophonAgentBackend]: { model: string } } & {
-      codex: { model: string; reasoningEffort: string };
-    };
+    agents: { [K in CodophonAgentBackend]: { model: string } };
   };
 
 export type SettingsPatch = Partial<
