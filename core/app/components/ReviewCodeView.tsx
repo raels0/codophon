@@ -107,6 +107,7 @@ import {
 } from '../hooks/useCodeEditing.ts';
 import { useCodeViewAnnotations } from '../hooks/useCodeViewAnnotations.ts';
 import { useCodeViewPlaceholderFile } from '../hooks/useCodeViewPlaceholderFile.ts';
+import { useExpandContext } from '../hooks/useExpandContext.ts';
 import { Button } from './Button.tsx';
 import { DefinitionPopover } from './DefinitionPopover.tsx';
 import type { MarkdownDocumentEditorHandle } from './MarkdownDocumentEditor.tsx';
@@ -388,6 +389,12 @@ export function ReviewCodeView({
     return () => observer.disconnect();
   }, [codeViewElement]);
   const headerHeight = compactHeaders ? 90 : codeViewItemMetrics.diffHeaderHeight;
+  useExpandContext({
+    codeViewRef,
+    container: codeViewElement,
+    headerHeight,
+    lineHeight: diffLineHeight,
+  });
   const itemMetrics = useMemo(
     () => ({ ...codeViewItemMetrics, diffHeaderHeight: headerHeight }),
     [headerHeight],
