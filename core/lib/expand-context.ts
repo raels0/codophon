@@ -7,7 +7,7 @@ interface VerticalSpan {
 
 // Context lines left visible below the revealed block, so the reader keeps
 // their place relative to what they were already looking at.
-export const expandContextOverlapLines = 5;
+const expandContextOverlapLines = 5;
 const minExpandContextLines = 16;
 const maxExpandContextLines = 80;
 
@@ -21,7 +21,7 @@ export function getExpandContextStep(viewportHeight: number, lineHeight: number)
   );
 }
 
-export interface ExpandContextRequest {
+interface ExpandContextRequest {
   // The "Expand all" control or shift-click: reveal the whole gap on both sides.
   all: boolean;
   // Small gaps have a single control that reveals the whole gap; larger ones
@@ -36,7 +36,7 @@ export interface ExpandContextRequest {
   view: VerticalSpan;
 }
 
-export interface ExpandContextPlan {
+interface ExpandContextPlan {
   // Lines to reveal after the previous hunk and before the next hunk;
   // Infinity reveals everything that is hidden on that side.
   fromEnd: number;

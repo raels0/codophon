@@ -211,9 +211,7 @@ export const codeViewUnsafeCSS = `
   }
 
   :host(.codophon-loading-summary-item) [data-file] [data-line],
-  :host(.codophon-loading-summary-item) [data-file] [data-column-number],
-  :host([data-codophon-expanding]) [data-separator],
-  :host([data-codophon-expanding]) [data-separator] * {
+  :host(.codophon-loading-summary-item) [data-file] [data-column-number] {
     cursor: progress;
   }
 
