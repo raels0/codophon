@@ -34,7 +34,10 @@ choose.
   `implementation` entries, each with a short `title`, a `description` of the mechanism,
   and a `hunkId` pointing to its implementation. The overview explains the change;
   save critique and verification questions for the review stops. An implementation
-  link does not change where a hunk appears in the review path.
+  link does not change where a hunk appears in the review path. Keep each text field to two or
+  three short sentences: `background` at most 70 words, `goal` 40, `before` 55, `after` 80,
+  `unchanged` 40, and each implementation `description` 45. Longer text is shortened at a sentence
+  boundary when it is shown.
 - **`chapters[]`** — 1-6 compact sections in display order. A chapter is a conceptual group,
   not a file. Every chapter requires a unique string `id`, plus `title`, `icon`, `blurb`, and
   `stops`. For one- or two-file diffs, prefer one chapter unless there are clearly separate review

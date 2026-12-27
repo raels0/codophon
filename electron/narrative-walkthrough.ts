@@ -33,6 +33,13 @@ import { getAgentPrompt } from './agent-prompts.ts';
 import { cleanText, normalizeEnum, oneLine, truncate } from './agent-shared.ts';
 import type { Agent, AgentOptions, AgentRunner } from './agent.ts';
 import {
+  condenseDesignOverview,
+  DESIGN_TEXT_LIMITS,
+  DESIGN_TITLE_CHARS,
+  findOverlongDesignFields,
+  fitDesignText,
+} from './design-overview-length.ts';
+import {
   AGENTS,
   CHANGE_TYPES,
   ICONS,
@@ -123,10 +130,7 @@ const normalizeStringArray = (value: unknown) => {
   return strings;
 };
 
-const MAX_DESIGN_TEXT_CHARS = 360;
-const MAX_DESIGN_BACKGROUND_CHARS = 600;
-const cleanDesignText = (value: unknown, maxLength: number = MAX_DESIGN_TEXT_CHARS) =>
-  truncate(oneLine(value), maxLength);
+const cleanDesignText = (value: unknown, maxLength: number) => fitDesignText(value, maxLength);
 
 const normalizeDesignOverview = (
   input: any,
@@ -134,9 +138,9 @@ const normalizeDesignOverview = (
   hasStatedIntent: boolean,
   partialEvidence: boolean,
 ): WalkthroughDesignOverview | undefined => {
-  const goal = cleanDesignText(input?.goal);
-  const before = cleanDesignText(input?.before);
-  const after = cleanDesignText(input?.after);
+  const goal = cleanDesignText(input?.goal, DESIGN_TEXT_LIMITS.goal.chars);
+  const before = cleanDesignText(input?.before, DESIGN_TEXT_LIMITS.before.chars);
+  const after = cleanDesignText(input?.after, DESIGN_TEXT_LIMITS.after.chars);
   if (!goal || !before || !after) {
     return undefined;
   }
@@ -147,8 +151,8 @@ const normalizeDesignOverview = (
     if (implementation.length === MAX_DESIGN_IMPLEMENTATION_ITEMS) {
       break;
     }
-    const title = cleanDesignText(item?.title);
-    const description = cleanDesignText(item?.description);
+    const title = cleanDesignText(item?.title, DESIGN_TITLE_CHARS);
+    const description = cleanDesignText(item?.description, DESIGN_TEXT_LIMITS.implementation.chars);
     const hunk = index.hunkById.get(oneLine(item?.hunkId));
     if (!title || !description || !hunk || titles.has(title)) {
       continue;
@@ -158,9 +162,9 @@ const normalizeDesignOverview = (
   }
 
   const mermaid = typeof input.diagram?.mermaid === 'string' ? input.diagram.mermaid.trim() : '';
-  const diagramTitle = cleanDesignText(input.diagram?.title);
-  const unchanged = cleanDesignText(input.unchanged);
-  const background = cleanDesignText(input.background, MAX_DESIGN_BACKGROUND_CHARS);
+  const diagramTitle = cleanDesignText(input.diagram?.title, DESIGN_TITLE_CHARS);
+  const unchanged = cleanDesignText(input.unchanged, DESIGN_TEXT_LIMITS.unchanged.chars);
+  const background = cleanDesignText(input.background, DESIGN_TEXT_LIMITS.background.chars);
   return {
     after,
     ...(background ? { background } : {}),
@@ -1143,6 +1147,7 @@ Design overview contract (for pull requests with a substantive behavior, design,
 - Include at most one diagram with a short title and raw Mermaid (no Markdown fence) with at most 7 meaningful nodes or participants. Do not depict unverified behavior as fact.
 - Give up to ${MAX_DESIGN_IMPLEMENTATION_ITEMS} implementation entries, each with a short title, a description of the mechanism, and a hunkId from the current digest showing where it is implemented. Do not add review findings, alternatives, or questions to the overview.
 - Use plain text for all fields except the Mermaid source. Return null for designOverview outside a pull request, or if there is no substantive behavior, design, or interface change or not enough visible evidence.
+- Keep each field readable at a glance, usually two or three short sentences: background at most ${DESIGN_TEXT_LIMITS.background.words} words, goal ${DESIGN_TEXT_LIMITS.goal.words}, before ${DESIGN_TEXT_LIMITS.before.words}, after ${DESIGN_TEXT_LIMITS.after.words}, unchanged ${DESIGN_TEXT_LIMITS.unchanged.words}, and each implementation description ${DESIGN_TEXT_LIMITS.implementation.words}. Say the main point first and leave detail to the stops.
 ${partialEvidence ? '- Some patch text was omitted. Be explicit about uncertainty and do not assume what happens in missing code.\n' : ''}
 Design overview writing guidance:
 ${getAgentPrompt('walkthroughDesign', prompts)}
@@ -1268,19 +1273,37 @@ const readNarrativeWalkthrough = async (
       );
       agentOptions?.onProgress?.('response-received');
       try {
-        const walkthrough = normalizeNarrativeWalkthrough(
-          response,
-          state.files,
-          {
-            agent: agent.id,
-            branch: state.branch,
-            generatedAt: state.generatedAt,
-            partialEvidence,
-            root: state.root,
-            source: state.source,
-          },
-          hunkIdByAlias,
-        );
+        const normalize = (input: AgentJson) =>
+          normalizeNarrativeWalkthrough(
+            input,
+            state.files,
+            {
+              agent: agent.id,
+              branch: state.branch,
+              generatedAt: state.generatedAt,
+              partialEvidence,
+              root: state.root,
+              source: state.source,
+            },
+            hunkIdByAlias,
+          );
+        let walkthrough = normalize(response);
+        // Overview text that runs past its budget is rewritten to fit rather than cut off.
+        if (
+          walkthrough.designOverview &&
+          findOverlongDesignFields((response as AgentJson)?.designOverview).length > 0
+        ) {
+          const designOverview = await condenseDesignOverview(
+            (response as AgentJson).designOverview,
+            {
+              agent,
+              model: agentOptions?.model,
+              root: state.root,
+              title: state.source.type === 'pull-request' ? (state.source.title ?? '') : '',
+            },
+          );
+          walkthrough = normalize({ ...(response as AgentJson), designOverview });
+        }
         if (context && !walkthrough.context) {
           walkthrough.context = context;
         }
