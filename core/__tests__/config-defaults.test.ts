@@ -1,5 +1,4 @@
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vite-plus/test';
 import {
@@ -9,6 +8,7 @@ import {
   writeConfig,
 } from '../../electron/config.ts';
 import packageJson from '../../package.json' with { type: 'json' };
+import { copySharedRuntimeModules } from '../../scripts/package-app.ts';
 import { createDefaultConfig } from '../config/defaults.ts';
 import { createTemporaryDirectorySync, createTemporaryEnvironment } from './helpers/resources.ts';
 
@@ -212,10 +212,6 @@ test('electron config strips trailing commas without changing strings', () => {
   expect(config.keymap.nextHunk).toEqual(['j', 'n']);
 });
 
-const forgeConfig = createRequire(import.meta.url)('../../forge.config.cjs') as {
-  hooks: { packageAfterCopy: (config: unknown, buildPath: string) => Promise<void> };
-};
-
 test('electron defaults load from packaged app shape', async () => {
   using directory = createTemporaryDirectorySync('codophon-package-shape.');
   const packageRoot = directory.path;
@@ -224,7 +220,7 @@ test('electron defaults load from packaged app shape', async () => {
     recursive: true,
   });
   writeFileSync(join(packageRoot, 'package.json'), '{"type":"module"}');
-  await forgeConfig.hooks.packageAfterCopy({}, packageRoot);
+  await copySharedRuntimeModules(packageRoot);
 
   const packaged = (await import(
     join(packageRoot, 'electron/config.ts')

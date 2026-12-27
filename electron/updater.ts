@@ -92,7 +92,7 @@ const fetchLatestRelease = async (feedUrl = LATEST_RELEASE_URL): Promise<Release
   };
 };
 
-/** The zip electron-forge makes for this platform, e.g. `Codophon-win32-x64-1.2.0.zip`. */
+/** The zip scripts/package-app.ts makes for this platform, e.g. `Codophon-win32-x64-1.2.0.zip`. */
 const findAsset = (release: Release, platform: string, arch: string) =>
   release.assets.find(
     (asset) => asset.name === `Codophon-${platform}-${arch}-${release.version}.zip`,
